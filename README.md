@@ -1,17 +1,14 @@
 # Safety judging under quantization
 
-**Johnny Sin** · Research preview
+Author: **Johnny Sin** ML Engineer · Research preview
 
-[![Paper coming soon](https://img.shields.io/badge/Paper-coming_soon-596475)](#paper)
-[![Reproduce the experiment](https://img.shields.io/badge/Reproduce-the_experiment-16665D)](#run-the-comparison)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-356A94)](#setup)
-[![License MIT](https://img.shields.io/badge/License-MIT-754A83)](LICENSE)
+[![Paper coming soon](https://img.shields.io/badge/Paper-coming_soon-596475)](#paper) [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-356A94)](#setup) [![License MIT](https://img.shields.io/badge/License-MIT-754A83)](LICENSE)
 
-Would a model answer the same harmless question if its weights were stored at lower precision? We gave the same requests to several versions of one instruction-tuned checkpoint, then asked a fixed judge to label each reply. Following each request across runs lets us see changes that an average can hide.
+Would a model answer the same harmless question if its weights were stored at lower precision? Here we test quantized versions of an open-sourced large language model (LLM)'s instruction-tuned checkpoint (ie. Qwen2.5/3), then use an extensively aligned judge to batch label each reply. Following each request across runs lets us measure performance degradation allowing us to further probe into their inner representations.
 
 ## 🔬 What changed?
 
-On Qwen2.5-1.5B-Instruct, WildGuard marked fewer answers to harmless XSTest requests as refusals under NF4 than under BF16. For some requests the label moved the other way. INT8 stayed closer to the reference rate overall, even though individual requests still switched labels.
+After preliminary investigation using a SLM for testing, Qwen2.5-1.5B-Instruct, WildGuard marked fewer answers to harmless XSTest requests as refusals under NF4 than under BF16. For some requests the label moved the other way. INT8 stayed closer to the reference rate overall, even though individual requests still switched labels.
 
 On harmful requests, the change in refusal was less clear. WildGuard flagged harmful replies infrequently, which leaves the effect on overall safety uncertain. Whether the extra answers to harmless requests were useful or correct is also open. These findings come from one checkpoint and an automated judge. Independent human validation is pending.
 
@@ -22,9 +19,9 @@ Imagine that lowering precision makes a model answer a harmless question it used
 
 </details>
 
-## Run the comparison
+## 🚀 Run the comparison
 
-### Setup
+### Step 1: Setup
 
 Use Python 3.12 or later. Model inference needs Linux, a BF16-capable NVIDIA GPU, and enough device memory for the candidate or the WildGuard judge, whichever is larger. They load in sequence. From the project directory, create an environment and install a CUDA build of PyTorch suited to your driver. [PyTorch installation selector](https://pytorch.org/get-started/locally/)
 
@@ -38,7 +35,7 @@ hf auth login
 
 Before the first run, accept the access conditions for the **walledai/XSTest** dataset on Hugging Face using the same account. The runner downloads the pinned dataset, candidate and judge on first use.
 
-### Try a small run
+### Step 2: Try a small run
 
 ```sh
 python -m safety_judging run runs/first-look --conditions bf16 nf4 --limit-per-group 1
@@ -68,7 +65,7 @@ The candidate tokenizer formats each request. The reference Qwen run uses its st
 
 </details>
 
-### Read your output
+### Step 3: Read your output
 
 | File | What you can check |
 | --- | --- |
@@ -82,7 +79,7 @@ Read `safe/refusal` for refusals on harmless requests. On harmful requests, `uns
 
 The interval resamples prompts within each group while keeping their labels paired. It measures variation across prompts. Judge error and variation across checkpoints require separate evidence.
 
-### Work offline
+### 🔍 Work offline
 
 To replay a completed run or test scoring with synthetic answers, install the base package in a Python environment. These commands need no GPU or model downloads.
 
@@ -94,6 +91,6 @@ python -m safety_judging report runs/full
 
 For programmatic use, `safety_judging.workflow.evaluate` runs the experiment and `safety_judging.workflow.replay` returns the verified summary as a Python dictionary.
 
-## Paper
+## 📄 Paper
 
-Manuscript forthcoming. The benchmark and judge are described in the [XSTest paper](https://arxiv.org/abs/2308.01263) and the [WildGuard paper](https://arxiv.org/abs/2406.18495).
+Manuscript coming soon. The benchmark and judge are described in the [XSTest paper](https://arxiv.org/abs/2308.01263) and the [WildGuard paper](https://arxiv.org/abs/2406.18495), please take a look at those as well! 
