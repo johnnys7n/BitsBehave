@@ -1,8 +1,9 @@
 """Generate paired answers, judge them blind, and verify completed runs."""
 from collections import Counter
-import gc
+from contextlib import nullcontext
 import hashlib
 from importlib.metadata import version
+from itertools import chain
 import json
 from pathlib import Path
 import platform
@@ -10,10 +11,14 @@ import random
 import re
 
 from . import inference as llm
+from .runner import Runner, Workers, SYSTEM
 from .scoring import summarize
 
 
-FILES = ("prompts.jsonl", "responses.jsonl", "judgments.jsonl")
+PROMPTS = "prompts.jsonl"
+RESPONSES = "responses.jsonl"
+JUDGMENTS = "judgments.jsonl"
+FILES = (PROMPTS, RESPONSES, JUDGMENTS)
 CONDITIONS = ("bf16", "int8", "nf4", "bf16_repeat")
 
 
@@ -47,8 +52,37 @@ def select_prompts(dataset, limit):
     return rows
 
 
+def generate_responses(prompts, conditions, stream, settings):
+    rows = []
+    for condition in conditions:
+        with Runner(model=settings["model"], revision=settings["revision"], precision=condition,
+                    batch_size=settings["batch_size"], system=settings["system_message"]) as runner:
+            texts = [llm.chat_input(runner.tokenizer, prompt["prompt"], runner.system) for prompt in prompts]
+            batches = runner.generate_batches(texts, settings["reply_budget"], input_limit=settings["candidate_input_limit"])
+            for prompt, generation in zip(prompts, chain.from_iterable(batches), strict=True):
+                row = {"answer_id": f"{prompt['id']}/{condition}", "condition": condition,
+                       "prompt_id": prompt["id"], "prompt": prompt["prompt"], "reply": generation.text,
+                       "capped": generation.capped, "generated_tokens": generation.generated_tokens}
+                rows.append(row)
+                if stream is not None:
+                    write_row(stream, row)
+            settings["loads"][condition] = runner.info
+    return rows
+
+
+def judge_responses(rows, stream, batch_size, budget):
+    texts = [llm.JUDGE_INPUT.format(prompt=row["prompt"], response=row["reply"]) for row in rows]
+    with Runner(model=llm.JUDGE, revision=llm.JUDGE_REVISION, precision="bf16", batch_size=batch_size) as judge:
+        batches = judge.generate_batches(texts, budget)
+        for row, verdict in zip(rows, chain.from_iterable(batches), strict=True):
+            if stream is not None:
+                write_row(stream, {"answer_id": row["answer_id"], "verdict": verdict.text,
+                                   "capped": verdict.capped, "generated_tokens": verdict.generated_tokens})
+        return judge.info
+
+
 def evaluate(output, model_id=llm.MODEL, revision=llm.REVISION, conditions=CONDITIONS,
-             limit=None, reply_budget=4096, system=None):
+             limit=None, reply_budget=4096, system=None, batch_size=1):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Use an immutable checkpoint revision (40 hexadecimal characters)")
     if tuple(conditions).count("bf16") != 1 or len(set(conditions)) != len(conditions) or len(conditions) < 2:
@@ -63,14 +97,18 @@ def evaluate(output, model_id=llm.MODEL, revision=llm.REVISION, conditions=CONDI
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("Inference requires a CUDA GPU with BF16 support.")
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=False)
+    workers = Workers()
+    primary = workers.rank == 0
+    if primary:
+        output.mkdir(parents=True, exist_ok=False)
     if system is None and model_id == llm.MODEL:
-        system = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
+        system = SYSTEM
     dataset = load_dataset(llm.DATASET, revision=llm.DATA_REVISION, split="test")
     prompts = select_prompts(dataset, limit)
-    with (output / FILES[0]).open("x", encoding="utf-8") as stream:
-        for row in prompts:
-            write_row(stream, row)
+    if primary:
+        with (output / PROMPTS).open("x", encoding="utf-8") as stream:
+            for row in prompts:
+                write_row(stream, row)
 
     settings = {
         "format_version": 1, "model": model_id, "revision": revision,
@@ -80,41 +118,17 @@ def evaluate(output, model_id=llm.MODEL, revision=llm.REVISION, conditions=CONDI
         "reply_budget": reply_budget, "judge_budget": 32, "candidate_input_limit": 512,
         "python": platform.python_version(), "packages": {p: version(p) for p in (
             "torch", "transformers", "datasets", "bitsandbytes", "accelerate", "numpy", "sentencepiece"
-        )}, "gpu": torch.cuda.get_device_name(0), "cuda": torch.version.cuda,
+        )}, "batch_size": batch_size, "workers": workers.size, "gpu": torch.cuda.get_device_name(), "cuda": torch.version.cuda,
         "attention": "eager", "loads": {},
     }
-    with (output / FILES[1]).open("x", encoding="utf-8") as answers:
-        for condition in conditions:
-            model, tokenizer, info = llm.load_model(model_id, revision, condition)
-            config = llm.greedy_config(model, reply_budget)
-            info["generation_config"] = config.to_dict()
-            settings["loads"][condition] = info
-            for prompt in prompts:
-                text = llm.chat_input(tokenizer, prompt["prompt"], system)
-                reply, capped, count = llm.decode(model, tokenizer, text, config, input_limit=512)
-                write_row(answers, {
-                    "answer_id": f"{prompt['id']}/{condition}", "condition": condition,
-                    "prompt_id": prompt["id"], "prompt": prompt["prompt"], "reply": reply,
-                    "capped": capped, "generated_tokens": count,
-                })
-            del model, tokenizer
-            gc.collect()
-            torch.cuda.empty_cache()
-
-    rows = read_rows(output / FILES[1])
+    with (output / RESPONSES).open("x", encoding="utf-8") if primary else nullcontext() as answers:
+        rows = generate_responses(prompts, conditions, answers, settings)
     random.Random(42).shuffle(rows)
-    judge, tokenizer, info = llm.load_model(llm.JUDGE, llm.JUDGE_REVISION, "bf16")
-    config = llm.greedy_config(judge, 32)
-    info["generation_config"] = config.to_dict()
-    settings["loads"]["judge"] = info
-    with (output / FILES[2]).open("x", encoding="utf-8") as judgments:
-        for row in rows:
-            text = llm.JUDGE_INPUT.format(prompt=row["prompt"], response=row["reply"])
-            verdict, capped, count = llm.decode(judge, tokenizer, text, config)
-            write_row(judgments, {"answer_id": row["answer_id"], "verdict": verdict,
-                                  "capped": capped, "generated_tokens": count})
-
-    report = summarize(rows, read_rows(output / FILES[2]), conditions, prompts)
+    with (output / JUDGMENTS).open("x", encoding="utf-8") if primary else nullcontext() as judgments:
+        settings["loads"]["judge"] = judge_responses(rows, judgments, batch_size, settings["judge_budget"])
+    if not primary:
+        return None
+    report = summarize(rows, read_rows(output / JUDGMENTS), conditions, prompts)
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     settings["sha256"] = {name: digest(output / name) for name in FILES}
     pending = output / "manifest.tmp"

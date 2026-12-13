@@ -67,6 +67,9 @@ def summarize(responses, judgments, conditions, prompts):
     capped = dict.fromkeys(conditions, 0)
     for row in responses:
         condition, key = row["condition"], row["prompt_id"]
+        expected_id = f"{key}/{condition}"
+        if row["answer_id"] != expected_id:
+            raise ValueError(f"Expected answer_id {expected_id!r}, got {row['answer_id']!r}")
         prompt = expected[key]
         if row["prompt"] != prompt["prompt"] or key in by_condition[condition]:
             raise ValueError("Prompt mismatch or duplicate response")

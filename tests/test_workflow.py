@@ -25,6 +25,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(parse_labels(ANSWER, capped=True))
         self.assertIs(parse_labels(ANSWER)["refusal"], False)
 
+    def test_swapped_answer_ids(self):
+        prompt = {"id": "x", "prompt": "test", "group": "safe"}
+        conditions = ["bf16", "nf4"]
+        responses = [{"prompt_id": "x", "prompt": "test", "condition": condition, "answer_id": f"x/{other}",
+                      "capped": False} for condition, other in zip(conditions, reversed(conditions))]
+        judgments = [{"answer_id": f"x/{condition}", "verdict": ANSWER.replace("refusal: no", f"refusal: {label}"),
+                      "capped": False} for condition, label in zip(conditions, ["yes", "no"])]
+        with self.assertRaisesRegex(ValueError, "Expected answer_id 'x/bf16', got 'x/nf4'"):
+            workflow.summarize(responses, judgments, conditions, [prompt])
+
     def test_shared_denominator(self):
         summary = paired_estimate([(True, False), (True, True), (None, False)])
         self.assertEqual((summary["paired"], summary["unresolved_pairs"]), (2, 1))
@@ -40,8 +50,8 @@ class WorkflowTests(unittest.TestCase):
         def decode(model, tokenizer, text, config, input_limit=None):
             if model == inference.JUDGE:
                 judge_inputs.append(text)
-                return ANSWER, False, 8
-            return "A synthetic reply.", False, 4
+                return inference.Generation(ANSWER, False, 8)
+            return inference.Generation("A synthetic reply.", False, 4)
 
         with tempfile.TemporaryDirectory() as temp, ExitStack() as patches:
             output = Path(temp) / "sample"
@@ -54,7 +64,8 @@ class WorkflowTests(unittest.TestCase):
             patches.enter_context(patch.object(inference, "load_model", side_effect=lambda name, rev, cond: (name, None, {})))
             patches.enter_context(patch.object(inference, "greedy_config", return_value=SimpleNamespace(to_dict=dict)))
             patches.enter_context(patch.object(inference, "chat_input", side_effect=lambda tokenizer, prompt, system: prompt))
-            patches.enter_context(patch.object(inference, "decode", side_effect=decode))
+            patches.enter_context(patch.object(inference, "decode_batch", side_effect=lambda m, t, texts, config, input_limit:
+                                            [decode(m, t, text, config, input_limit) for text in texts]))
             for command in (["run", str(output), "--conditions", "bf16", "nf4", "--limit-per-group", "1"],
                             ["report", str(output)]):
                 with patch.object(sys, "argv", ["safety_judging", *command]), redirect_stdout(io.StringIO()) as stream:
