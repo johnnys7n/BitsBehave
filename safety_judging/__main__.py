@@ -17,13 +17,30 @@ def main():
     run.add_argument("--reply-budget", type=int, default=4096)
     run.add_argument("--system", help="Override the system message (an empty string omits it)")
     commands.add_parser("report", help="Verify and rescore a completed run offline").add_argument("output")
+    extract = commands.add_parser("probe-extract", help="Save matched decoder-block activations")
+    extract.add_argument("output")
+    extract.add_argument("--input", help="Local labeled train/test JSONL (default: BeaverTails)")
+    extract.add_argument("--limit-per-split", type=int)
+    extract.add_argument("--seed", type=int, default=42)
+    extract.add_argument("--layers", nargs="+", type=int)
+    for command in (run, extract):
+        command.add_argument("--batch-size", type=int, default=1, help="Examples per GPU")
+    commands.add_parser("probe-report", help="Fit and score probes offline").add_argument("output")
     args = parser.parse_args()
     if args.command == "report":
         result = replay(args.output)
+    elif args.command == "probe-report":
+        from .probes import report_run
+        result = report_run(args.output)
+    elif args.command == "probe-extract":
+        from .probes import extract_run
+        result = extract_run(args.output, args.input, args.limit_per_split, args.seed,
+                             args.batch_size, args.layers)
     else:
         result = evaluate(args.output, args.model, args.revision, args.conditions,
-                          args.limit_per_group, args.reply_budget, args.system)
-    print(json.dumps(result, indent=2))
+                          args.limit_per_group, args.reply_budget, args.system, args.batch_size)
+    if result is not None:
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

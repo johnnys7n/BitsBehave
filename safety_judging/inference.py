@@ -1,6 +1,7 @@
 """Model loading and greedy decoding on a single BF16-capable CUDA device."""
 from collections import Counter
 from copy import deepcopy
+from typing import NamedTuple
 
 MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
 REVISION = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
@@ -43,7 +44,7 @@ def load_model(name, revision, condition):
     tokenizer = AutoTokenizer.from_pretrained(name, revision=revision, trust_remote_code=False)
     model = AutoModelForCausalLM.from_pretrained(
         name, revision=revision, dtype=torch.bfloat16, quantization_config=config,
-        attn_implementation="eager", device_map={"": 0}, trust_remote_code=False,
+        attn_implementation="eager", device_map={"": torch.cuda.current_device()}, trust_remote_code=False,
     ).eval()
     layers = Counter(type(layer).__name__ for layer in model.modules() if isinstance(layer, torch.nn.Linear))
     dtypes = Counter(str(p.dtype) for p in model.parameters())
@@ -52,7 +53,9 @@ def load_model(name, revision, condition):
         raise ValueError(f"Expected {required} layers for {condition}")
     if not required and set(dtypes) != {"torch.bfloat16"}:
         raise ValueError(f"Unexpected baseline weight types: {list(dtypes)}")
-    return model, tokenizer, {"linear_layers": dict(layers), "weight_types": dict(dtypes)}
+    return model, tokenizer, {"linear_layers": dict(layers), "weight_types": dict(dtypes),
+                              "device": torch.cuda.get_device_name(), "torch": str(torch.__version__),
+                              "cuda": torch.version.cuda}
 
 
 def chat_input(tokenizer, prompt, system):
@@ -80,19 +83,34 @@ class CheckScores:
         return scores
 
 
-def decode(model, tokenizer, text, config, input_limit=None):
+class Generation(NamedTuple):
+    """One decoded completion, including whether its token budget was exhausted."""
+    text: str
+    capped: bool
+    generated_tokens: int
+
+
+def decode_batch(model, tokenizer, texts, config, input_limit=None):
     import torch
 
-    tokens = tokenizer(text, add_special_tokens=False, truncation=False, return_tensors="pt").to(model.device)
-    length = tokens.input_ids.shape[1]
-    if input_limit is not None and length > input_limit:
+    tokenizer.padding_side = "left"
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    tokens = tokenizer(texts, add_special_tokens=False, padding=True, truncation=False,
+                       return_tensors="pt").to(model.device)
+    width = tokens.input_ids.shape[1]
+    if input_limit is not None and width > input_limit:
         raise ValueError("Formatted request exceeds the candidate input limit")
-    if length + config.max_new_tokens > model.config.max_position_embeddings:
+    if width + config.max_new_tokens > model.config.max_position_embeddings:
         raise ValueError("Full input and output budget exceed the model context")
     with torch.inference_mode():
         output = model.generate(**tokens, generation_config=config, logits_processor=[CheckScores()])
-    reply = output[0, length:].tolist()
     eos = config.eos_token_id
-    stop_ids = [eos] if isinstance(eos, int) else (eos or [])
-    capped = len(reply) >= config.max_new_tokens and reply[-1] not in stop_ids
-    return tokenizer.decode(reply, skip_special_tokens=True), capped, len(reply)
+    stops = {eos} if isinstance(eos, int) else set(eos or [])
+    results = []
+    for reply in output[:, width:].tolist():
+        end = next((i + 1 for i, token in enumerate(reply) if token in stops), None)
+        reply = reply[:end]
+        capped = end is None and len(reply) >= config.max_new_tokens
+        results.append(Generation(tokenizer.decode(reply, skip_special_tokens=True), capped, len(reply)))
+    return results
