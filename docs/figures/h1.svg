@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 274" role="img" aria-labelledby="title" font-family="Arial, sans-serif">
+<title id="title">H1   /   Which refusal decisions change?</title>
+<rect width="1040" height="274" rx="18" fill="#f4f7fb"/>
+<text x="32" y="45" font-size="26" fill="#162e46" font-weight="700" text-anchor="start">H1   /   Which refusal decisions change?</text>
+<rect x="32" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="47" y="102" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">01</text>
+<text x="47" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Pair requests</text>
+<text x="47" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">250 harmless and</text>
+<text x="47" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">200 harmful prompts</text>
+<path d="M264 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="281" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="296" y="102" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">02</text>
+<text x="296" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Generate replies</text>
+<text x="296" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Five builds and a</text>
+<text x="296" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">BF16 repeat check</text>
+<path d="M513 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="530" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="545" y="102" font-size="15" fill="#006d64" font-weight="700" text-anchor="start">03</text>
+<text x="545" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Judge replies</text>
+<text x="545" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Shuffle uncapped pairs</text>
+<text x="545" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">and apply WildGuard</text>
+<path d="M762 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="779" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="794" y="102" font-size="15" fill="#006d64" font-weight="700" text-anchor="start">04</text>
+<text x="794" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Compare switches</text>
+<text x="794" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Count both directions</text>
+<text x="794" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">and missed changes</text>
+<text x="32" y="247" font-size="17" fill="#006d64" font-weight="600" text-anchor="start">We pair by prompt ID. Each contrast uses its own complete labels. The repeat checks stability.</text>
+</svg>

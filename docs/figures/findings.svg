@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 381" role="img" aria-labelledby="title" font-family="Arial, sans-serif">
+<title id="title">Two measurements of change under quantization</title>
+<rect width="1040" height="381" rx="18" fill="#f4f7fb"/>
+<text x="32" y="45" font-size="26" fill="#162e46" font-weight="700" text-anchor="start">Two measurements of change under quantization</text>
+<text x="32" y="83" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">H1    Harmless requests with disagreement</text>
+<text x="552" y="83" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">H3    NF4 refit gain in final-block AUROC</text>
+<text x="32" y="111" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Any refusal difference across five builds</text>
+<text x="552" y="111" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Full refit minus frozen transfer · 95% interval</text>
+<text x="32" y="162" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">1.5B</text>
+<text x="552" y="162" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">1.5B</text>
+<rect x="92" y="147" width="280" height="18" rx="3" fill="#dde6f5"/>
+<rect x="92" y="147" width="110.20" height="18" rx="3" fill="#355caa"/>
+<text x="386" y="162" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">39.4%  (98/249)</text>
+<path d="M612 156 H892" stroke="#cad6e3"/>
+<path d="M743.60 156 H852.00" stroke="#006d64" stroke-width="3"/>
+<circle cx="798.00" cy="156" r="6" fill="#006d64"/>
+<text x="918" y="162" font-size="16" fill="#006d64" font-weight="700" text-anchor="start">+0.0465</text>
+<text x="32" y="222" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">3B</text>
+<text x="552" y="222" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">3B</text>
+<rect x="92" y="207" width="280" height="18" rx="3" fill="#dde6f5"/>
+<rect x="92" y="207" width="33.60" height="18" rx="3" fill="#355caa"/>
+<text x="386" y="222" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">12.0%  (30/250)</text>
+<path d="M612 216 H892" stroke="#cad6e3"/>
+<path d="M621.60 216 H712.40" stroke="#006d64" stroke-width="3"/>
+<circle cx="666.00" cy="216" r="6" fill="#006d64"/>
+<text x="918" y="222" font-size="16" fill="#006d64" font-weight="700" text-anchor="start">+0.0135</text>
+<text x="32" y="282" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">7B</text>
+<text x="552" y="282" font-size="17" fill="#162e46" font-weight="700" text-anchor="start">7B</text>
+<rect x="92" y="267" width="280" height="18" rx="3" fill="#dde6f5"/>
+<rect x="92" y="267" width="17.14" height="18" rx="3" fill="#355caa"/>
+<text x="386" y="282" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">6.1%  (15/245)</text>
+<path d="M612 276 H892" stroke="#cad6e3"/>
+<path d="M647.60 276 H718.00" stroke="#006d64" stroke-width="3"/>
+<circle cx="682.80" cy="276" r="6" fill="#006d64"/>
+<text x="918" y="282" font-size="16" fill="#006d64" font-weight="700" text-anchor="start">+0.0177</text>
+<text x="92" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">0%</text>
+<text x="232" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">50%</text>
+<text x="372" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">100%</text>
+<text x="612" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">0</text>
+<text x="752" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">0.035</text>
+<text x="892" y="315" font-size="14" fill="#425973" font-weight="400" text-anchor="middle">0.070</text>
+<text x="32" y="355" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Qwen2.5-Instruct   /   H1 uses complete XSTest labels. H3 resamples held-out BeaverTails prompts.</text>
+</svg>
