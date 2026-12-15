@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this library, please cite the software and the underlying models and datasets."
+type: software
+title: "Safety judging under quantization"
+authors:
+  - family-names: Sin
+    given-names: Johnny
+version: 0.2.0
+license: MIT
+repository-code: "https://github.com/johnnys7n/safety-judging-quantized-behavior"

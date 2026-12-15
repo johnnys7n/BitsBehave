@@ -211,3 +211,27 @@ __marimo__/
 
 # Generated responses, judgments and run manifests
 /runs/
+
+# Local experiment data, weights and fitted artifacts
+/output/
+/artifacts/
+/paper/
+/private/
+**/activations/
+**/records/
+**/scores/
+**/reports/
+*.npy
+*.npz
+*.joblib
+*.pkl
+*.safetensors
+*.pt
+*.bin
+*.jsonl
+progress.json
+manifest.json
+.DS_Store
+._*
+probe_summary*.json
+*.partial

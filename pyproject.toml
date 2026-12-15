@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "safety-judging-quantized-behavior"
-version = "0.1.0"
+version = "0.2.0"
 description = "Paired evaluation of refusal and harmfulness under model quantization"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -12,7 +12,10 @@ authors = [{name = "Johnny Sin"}]
 dependencies = ["numpy>=1.26,<3"]
 
 [project.optional-dependencies]
-probe = ["scikit-learn>=1.4,<2"]
+dev = ["ruff", "build", "wheel", "setuptools>=65"]
+gptq = ["gptqmodel==7.10.0", "optimum==2.3.1", "tokenicer==0.0.14", "transformers==5.23.0"]
+probe = ["scikit-learn>=1.4,<1.12"]
+statistics = ["scipy>=1.11"]
 inference = [
     "torch>=2.5", "transformers>=4.56,<6", "accelerate>=1.0",
     "bitsandbytes>=0.45", "datasets>=3,<6", "sentencepiece>=0.2", "huggingface-hub>=0.34",
@@ -21,5 +24,11 @@ inference = [
 [project.scripts]
 safety-judging = "safety_judging.__main__:main"
 
-[tool.setuptools]
-packages = ["safety_judging"]
+[tool.setuptools.packages.find]
+include = ["safety_judging*"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
