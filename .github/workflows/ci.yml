@@ -1,0 +1,27 @@
+name: Offline checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e '.[dev,probe]'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install transformers==5.23.0
+      - run: ruff check . && ruff format --check .
+      - run: python -m unittest discover -s tests
+        env:
+          HF_HUB_OFFLINE: "1"
+      - run: |
+          python examples/behavioral_audit.py
+          python examples/probe_transfer.py
+          python examples/treatment_effects.py
+          python examples/custom_model.py synthetic/example 0123456789012345678901234567890123456789
+          python docs/figures/render.py
+          git diff --exit-code -- docs/figures
+      - run: python -m build --wheel
