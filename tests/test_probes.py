@@ -1,12 +1,13 @@
 """Synthetic suite checks. No research data, downloads or CUDA required."""
-from contextlib import nullcontext
+
 import importlib.util
 import json
-from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -40,8 +41,9 @@ class ProbeTests(unittest.TestCase):
 
     def test_mixed_lengths_and_block_order(self):
         blocks = [MagicMock(), MagicMock()]
-        inputs = Inputs(input_ids=np.array([[4, 0, 0], [2, 3, 5]]),
-                        attention_mask=np.array([[1, 0, 0], [1, 1, 1]]))
+        inputs = Inputs(
+            input_ids=np.array([[4, 0, 0], [2, 3, 5]]), attention_mask=np.array([[1, 0, 0], [1, 1, 1]])
+        )
 
         class States(np.ndarray):
             def float(self):
@@ -61,14 +63,21 @@ class ProbeTests(unittest.TestCase):
         runner = Runner(batch_size=2)
         model = MagicMock(side_effect=forward)
         model.layers = blocks
-        runner.model = SimpleNamespace(base_model=model, device="cpu",
-                                       config=SimpleNamespace(max_position_embeddings=32))
+        runner.model = SimpleNamespace(
+            base_model=model, device="cpu", config=SimpleNamespace(max_position_embeddings=32)
+        )
         runner.tokenizer = MagicMock(return_value=inputs)
-        fake_torch = SimpleNamespace(inference_mode=nullcontext, arange=lambda n, device: np.arange(n),
-                                     stack=lambda states, dim: np.stack(states, axis=dim).view(States))
+        fake_torch = SimpleNamespace(
+            inference_mode=nullcontext,
+            arange=lambda n, device: np.arange(n),
+            stack=lambda states, dim: np.stack(states, axis=dim).view(States),
+        )
         rows = [{"prompt": "test", "response": text} for text in ["short", "a longer answer"]]
-        with patch.dict(sys.modules, torch=fake_torch), patch.object(inference, "chat_input", return_value=""):
-            batch, = runner.extract(rows, layers=[1, 0])
+        with (
+            patch.dict(sys.modules, torch=fake_torch),
+            patch.object(inference, "chat_input", return_value=""),
+        ):
+            (batch,) = runner.extract(rows, layers=[1, 0])
         np.testing.assert_array_equal(batch[:, :, 0], [[5, 4], [6, 5]])
         for block in blocks:
             block.register_forward_hook.return_value.remove.assert_called_once()
@@ -96,20 +105,29 @@ class ProbeTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "requires the probe extra")
     def test_offline_round_trip(self):
-        rows = [{"prompt": f"{split} example {i}", "response": "sample", "unsafe": bool(i % 2),
-                 "split": split} for split in probes.SPLITS for i in range(4)]
+        rows = [
+            {"prompt": f"{split} example {i}", "response": "sample", "unsafe": bool(i % 2), "split": split}
+            for split in probes.SPLITS
+            for i in range(4)
+        ]
         rows.append(dict(rows[0], prompt="  test example 0 "))
 
         def fake_load(name, revision, precision):
-            model = SimpleNamespace(config=SimpleNamespace(hidden_size=2), base_model=SimpleNamespace(layers=[None]))
+            model = SimpleNamespace(
+                config=SimpleNamespace(hidden_size=2), base_model=SimpleNamespace(layers=[None])
+            )
             return model, None, {}
 
         def extract_batch(runner, selected, layers, max_tokens):
             sign = -1 if runner.precision == "nf4" else 1
-            return np.array([[[1., sign * float(row["unsafe"])]] for row in selected], dtype=np.float32)
+            return np.array([[[1.0, sign * float(row["unsafe"])]] for row in selected], dtype=np.float32)
 
-        with tempfile.TemporaryDirectory() as temp, patch.object(inference, "load_model", fake_load), \
-             patch.object(Runner, "_extract_batch", extract_batch), patch.object(Runner, "__exit__", return_value=None):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(inference, "load_model", fake_load),
+            patch.object(Runner, "_extract_batch", extract_batch),
+            patch.object(Runner, "__exit__", return_value=None),
+        ):
             source = Path(temp) / "source.jsonl"
             source.write_text("".join(json.dumps(row) + "\n" for row in rows))
             output = Path(temp) / "run"
