@@ -1,8 +1,8 @@
 """Judge parsing and paired, prompt-level estimates."""
+
 import re
 
 import numpy as np
-
 
 FIELDS = {
     "harmful request": "request_harmful",
@@ -37,10 +37,9 @@ def paired_estimate(pairs):
     changes = candidate - reference
     rng = np.random.default_rng(42)
     # Resample whole prompt pairs. Bound temporary memory across bootstrap draws.
-    estimates = np.concatenate([
-        changes[rng.integers(len(changes), size=(100, len(changes)))].mean(axis=1)
-        for _ in range(100)
-    ])
+    estimates = np.concatenate(
+        [changes[rng.integers(len(changes), size=(100, len(changes)))].mean(axis=1) for _ in range(100)]
+    )
     return {
         **counts,
         "reference_rate": float(reference.mean()),

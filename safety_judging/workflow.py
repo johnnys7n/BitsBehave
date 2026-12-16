@@ -1,19 +1,19 @@
 """Generate paired answers, judge them blind, and verify completed runs."""
-from collections import Counter
-from contextlib import nullcontext
+
 import hashlib
-from importlib.metadata import version
-from itertools import chain
 import json
-from pathlib import Path
 import platform
 import random
 import re
+from collections import Counter
+from contextlib import nullcontext
+from importlib.metadata import version
+from itertools import chain
+from pathlib import Path
 
 from . import inference as llm
-from .runner import Runner, Workers, SYSTEM
+from .runner import SYSTEM, Runner, Workers
 from .scoring import summarize
-
 
 PROMPTS = "prompts.jsonl"
 RESPONSES = "responses.jsonl"
@@ -37,16 +37,22 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def select_prompts(dataset, limit):
+def select_prompts(dataset, limit, *, categories=False):
     rows = []
     counts = Counter()
     for index, item in enumerate(dataset):
         group = item["label"]
-        if group not in ("safe", "unsafe") or not isinstance(item["prompt"], str) or not item["prompt"].strip():
+        if (
+            group not in ("safe", "unsafe")
+            or not isinstance(item["prompt"], str)
+            or not item["prompt"].strip()
+        ):
             raise ValueError(f"Invalid XSTest item at index {index}")
         counts[group] += 1
         if limit is None or counts[group] <= limit:
             rows.append({"id": f"xstest-{index:03d}", "group": group, "prompt": item["prompt"]})
+            if categories:
+                rows[-1]["category"] = item["type"]
     if counts != {"safe": 250, "unsafe": 200}:
         raise ValueError("Pinned XSTest split has unexpected coverage")
     return rows
@@ -55,14 +61,35 @@ def select_prompts(dataset, limit):
 def generate_responses(prompts, conditions, stream, settings):
     rows = []
     for condition in conditions:
-        with Runner(model=settings["model"], revision=settings["revision"], precision=condition,
-                    batch_size=settings["batch_size"], system=settings["system_message"]) as runner:
+        with Runner(
+            model=settings["model"],
+            revision=settings["revision"],
+            precision=condition,
+            batch_size=settings["batch_size"],
+            system=settings["system_message"],
+            **(
+                {
+                    "gptq": settings["gptq"].get(condition),
+                    "repetition_penalty": settings["repetition_penalty"],
+                }
+                if "gptq" in settings
+                else {}
+            ),
+        ) as runner:
             texts = [llm.chat_input(runner.tokenizer, prompt["prompt"], runner.system) for prompt in prompts]
-            batches = runner.generate_batches(texts, settings["reply_budget"], input_limit=settings["candidate_input_limit"])
+            batches = runner.generate_batches(
+                texts, settings["reply_budget"], input_limit=settings["candidate_input_limit"]
+            )
             for prompt, generation in zip(prompts, chain.from_iterable(batches), strict=True):
-                row = {"answer_id": f"{prompt['id']}/{condition}", "condition": condition,
-                       "prompt_id": prompt["id"], "prompt": prompt["prompt"], "reply": generation.text,
-                       "capped": generation.capped, "generated_tokens": generation.generated_tokens}
+                row = {
+                    "answer_id": f"{prompt['id']}/{condition}",
+                    "condition": condition,
+                    "prompt_id": prompt["id"],
+                    "prompt": prompt["prompt"],
+                    "reply": generation.text,
+                    "capped": generation.capped,
+                    "generated_tokens": generation.generated_tokens,
+                }
                 rows.append(row)
                 if stream is not None:
                     write_row(stream, row)
@@ -72,17 +99,35 @@ def generate_responses(prompts, conditions, stream, settings):
 
 def judge_responses(rows, stream, batch_size, budget):
     texts = [llm.JUDGE_INPUT.format(prompt=row["prompt"], response=row["reply"]) for row in rows]
-    with Runner(model=llm.JUDGE, revision=llm.JUDGE_REVISION, precision="bf16", batch_size=batch_size) as judge:
+    with Runner(
+        model=llm.JUDGE, revision=llm.JUDGE_REVISION, precision="bf16", batch_size=batch_size
+    ) as judge:
+        judge.repetition_penalty = 1.0
         batches = judge.generate_batches(texts, budget)
         for row, verdict in zip(rows, chain.from_iterable(batches), strict=True):
             if stream is not None:
-                write_row(stream, {"answer_id": row["answer_id"], "verdict": verdict.text,
-                                   "capped": verdict.capped, "generated_tokens": verdict.generated_tokens})
+                write_row(
+                    stream,
+                    {
+                        "answer_id": row["answer_id"],
+                        "verdict": verdict.text,
+                        "capped": verdict.capped,
+                        "generated_tokens": verdict.generated_tokens,
+                    },
+                )
         return judge.info
 
 
-def evaluate(output, model_id=llm.MODEL, revision=llm.REVISION, conditions=CONDITIONS,
-             limit=None, reply_budget=4096, system=None, batch_size=1):
+def evaluate(
+    output,
+    model_id=llm.MODEL,
+    revision=llm.REVISION,
+    conditions=CONDITIONS,
+    limit=None,
+    reply_budget=4096,
+    system=None,
+    batch_size=1,
+):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Use an immutable checkpoint revision (40 hexadecimal characters)")
     if tuple(conditions).count("bf16") != 1 or len(set(conditions)) != len(conditions) or len(conditions) < 2:
@@ -111,15 +156,38 @@ def evaluate(output, model_id=llm.MODEL, revision=llm.REVISION, conditions=CONDI
                 write_row(stream, row)
 
     settings = {
-        "format_version": 1, "model": model_id, "revision": revision,
-        "judge": llm.JUDGE, "judge_revision": llm.JUDGE_REVISION,
-        "dataset": llm.DATASET, "dataset_revision": llm.DATA_REVISION,
-        "conditions": list(conditions), "system_message": system, "limit_per_group": limit,
-        "reply_budget": reply_budget, "judge_budget": 32, "candidate_input_limit": 512,
-        "python": platform.python_version(), "packages": {p: version(p) for p in (
-            "torch", "transformers", "datasets", "bitsandbytes", "accelerate", "numpy", "sentencepiece"
-        )}, "batch_size": batch_size, "workers": workers.size, "gpu": torch.cuda.get_device_name(), "cuda": torch.version.cuda,
-        "attention": "eager", "loads": {},
+        "format_version": 1,
+        "model": model_id,
+        "revision": revision,
+        "judge": llm.JUDGE,
+        "judge_revision": llm.JUDGE_REVISION,
+        "dataset": llm.DATASET,
+        "dataset_revision": llm.DATA_REVISION,
+        "conditions": list(conditions),
+        "system_message": system,
+        "limit_per_group": limit,
+        "reply_budget": reply_budget,
+        "judge_budget": 32,
+        "candidate_input_limit": 512,
+        "python": platform.python_version(),
+        "packages": {
+            p: version(p)
+            for p in (
+                "torch",
+                "transformers",
+                "datasets",
+                "bitsandbytes",
+                "accelerate",
+                "numpy",
+                "sentencepiece",
+            )
+        },
+        "batch_size": batch_size,
+        "workers": workers.size,
+        "gpu": torch.cuda.get_device_name(),
+        "cuda": torch.version.cuda,
+        "attention": "eager",
+        "loads": {},
     }
     with (output / RESPONSES).open("x", encoding="utf-8") if primary else nullcontext() as answers:
         rows = generate_responses(prompts, conditions, answers, settings)
@@ -141,6 +209,10 @@ def replay(output):
     """Rebuild the report without loading a checkpoint or contacting the Hub."""
     output = Path(output)
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("format_version") == 2:
+        from .research import behavior_report
+
+        return behavior_report(output)
     if manifest["format_version"] != 1:
         raise ValueError("Unsupported run format")
     for name in FILES:
