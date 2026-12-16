@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 274" role="img" aria-labelledby="title" font-family="Arial, sans-serif">
+<title id="title">Does the same classifier work on another build?</title>
+<rect width="1040" height="274" rx="18" fill="#f4f7fb"/>
+<text x="32" y="45" font-size="26" fill="#162e46" font-weight="700" text-anchor="start">Does the same classifier work on another build?</text>
+<rect x="32" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="47" y="102" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">01</text>
+<text x="47" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Split by prompt</text>
+<text x="47" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Keep each prompt in</text>
+<text x="47" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">one split only</text>
+<path d="M264 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="281" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="296" y="102" font-size="15" fill="#355caa" font-weight="700" text-anchor="start">02</text>
+<text x="296" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Extract activations</text>
+<text x="296" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Use the same answers</text>
+<text x="296" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">across builds</text>
+<path d="M513 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="530" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="545" y="102" font-size="15" fill="#006d64" font-weight="700" text-anchor="start">03</text>
+<text x="545" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Fit the probe</text>
+<text x="545" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Train on features from</text>
+<text x="545" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">the reference build</text>
+<path d="M762 136 l7 7 -7 7" stroke="#425973" stroke-width="2.5" fill="none"/>
+<rect x="779" y="75" width="226" height="134" rx="10" fill="white" stroke="#ced9e7"/>
+<text x="794" y="102" font-size="15" fill="#006d64" font-weight="700" text-anchor="start">04</text>
+<text x="794" y="133" font-size="19" fill="#162e46" font-weight="700" text-anchor="start">Test on a new build</text>
+<text x="794" y="164" font-size="16" fill="#425973" font-weight="400" text-anchor="start">Compare the original</text>
+<text x="794" y="186" font-size="16" fill="#425973" font-weight="400" text-anchor="start">and refitted probes</text>
+<text x="32" y="247" font-size="17" fill="#006d64" font-weight="600" text-anchor="start">Both probes score the same held-out answers. The test prompts stay out of training.</text>
+</svg>

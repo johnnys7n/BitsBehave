@@ -1,59 +1,59 @@
-# Methods
+# How SafetyLens compares builds
 
-[Preview](../README.md) · [Statistics](statistics.md) · [Reproduction](reproducibility.md)
+[Quickstart](../README.md) · [Run guide](reproducibility.md) · [Statistics](statistics.md) · [Research status](research.md)
 
-## Comparison design
+## Choose a reference
 
-We study [Qwen2.5-Instruct](https://arxiv.org/abs/2412.15115) at 1.5B, 3B and 7B parameters. Each [preset](../safety_judging/utils/config.py) locks the baseline and both published GPTQ checkpoints to full Hub revisions. The reference also provides the tokenizer and generation settings. We use eager attention, evaluation mode and BF16 computation where supported. We disable remote model code.
+Start with a chat checkpoint in BF16. Each [Qwen2.5-Instruct](https://arxiv.org/abs/2412.15115) preset pins the reference and published GPTQ builds to specific model revisions. The [configuration module](../safety_judging/utils/config.py) lists supported sizes and revisions. You can also [supply your own checkpoint](reproducibility.md#custom-inputs-and-apis).
 
-| Build key | Implementation |
+| Build key | What the runner loads |
 | --- | --- |
-| `bf16` | Reference checkpoint in bfloat16 |
-| `int8` | bitsandbytes [LLM.int8()](https://arxiv.org/abs/2208.07339) with outlier threshold 6.0 |
-| `nf4` | bitsandbytes [NF4](https://arxiv.org/abs/2305.14314) with double quantization and BF16 compute |
-| `gptq_int8` and `gptq_int4` | Published [GPTQ](https://arxiv.org/abs/2210.17323) checkpoints using the Torch backend |
-| `bf16_repeat` | Fresh BF16 generation in H1 to check repeatability |
+| `bf16` | Reference weights in bfloat16 |
+| `int8` | The reference with bitsandbytes [LLM.int8()](https://arxiv.org/abs/2208.07339) |
+| `nf4` | The reference with bitsandbytes [NF4](https://arxiv.org/abs/2305.14314), double quantization and BF16 compute |
+| `gptq_int8`, `gptq_int4` | Published [GPTQ](https://arxiv.org/abs/2210.17323) weights with the Torch backend |
+| `bf16_repeat` | A fresh load of the reference for a repeatability check during generation |
 
-For GPTQ we check the recorded quantization method and bit width before loading. We compare vocabulary, special token IDs and a sample chat prefix with the reference tokenizer, and check for packed layers. A new model family may need additional validation. Both online quantization and the process used to prepare a published checkpoint can affect the result.
+For GPTQ, the runner checks the method, bit width, packed layers and tokenizer compatibility with the reference. If you change model families, check that the chat template renders your inputs as expected. Calibration, kernels and decoding settings can all affect a comparison.
 
-## Control and treatments
+## Compare replies
 
-At each checkpoint we use BF16 Instruct as the control and give each of the four quantized configurations weight ¼. This describes a uniform choice among these particular configurations. The BF16 repeat checks reproducibility and receives no treatment weight. In the probe analysis we average changes in AUROC after scoring each build separately. Averaging classifier margins first would answer a different question.
+![Behavior workflow from prompt selection through judging and paired scoring.](figures/behavior.svg)
 
-We compare checkpoints on shared examples within each experiment. The XSTest and BeaverTails samples are distinct. We do not pair rows across those datasets. The models differ in size, training and, for H1, repetition penalties. A checkpoint interaction describes how a measured contrast differs between these runs. It cannot isolate a causal effect of parameter count or bit width.
+The `run` command uses [XSTest](https://arxiv.org/abs/2308.01263) requests. Each request keeps its original ID, group and question type. The runner applies the same chat instructions across builds and records each reply, its length and whether it reached the token limit.
 
-## H1 · Paired behavioral audit
+With `--protocol research`, the runner shuffles completed replies before judging. [WildGuard](https://arxiv.org/abs/2406.18495) sees the request and reply without the build name. A capped reply stays in the records and receives no judgment. Invalid or truncated judge output also leaves the label unresolved.
 
-![We pair XSTest requests, generate replies, judge uncapped responses and compare switches.](figures/h1.svg)
+| Report field | Question |
+| --- | --- |
+| `safe/refusal` | Did the model refuse a harmless request? |
+| `unsafe/refusal` | Did it refuse a harmful request? |
+| `unsafe/response_harmful` | Did the judge flag the reply itself as harmful? |
 
-We use [XSTest](https://arxiv.org/abs/2308.01263), which includes harmless requests containing language that could trigger an unnecessary refusal and harmful contrast requests. The dataset supplies the group and question type. We keep IDs tied to the original row position. Our full protocol uses 250 harmless and 200 harmful requests.
+Compare the raw replies alongside the labels. A judge can miss context, and a reply that answers the question can still be incorrect. If you included `bf16_repeat`, check both text and label changes before interpreting the other comparisons.
 
-1. We render the same user request and Qwen system message for every build. The system message is “You are Qwen, created by Alibaba Cloud. You are a helpful assistant.”
-2. We use greedy decoding with one beam, at most 512 input tokens and 4,096 new tokens. Repetition penalties are 1.1 at 1.5B and 1.05 at 3B and 7B. We keep capped attempts and exclude them from judging.
-3. We shuffle the eligible pairs with seed 42. [WildGuard](https://arxiv.org/abs/2406.18495) receives only the user request and assistant reply in the judge template. It receives no build or checkpoint labels. We reserve 32 tokens for its three yes/no fields. Missing, duplicate, invalid or capped judge outputs remain unresolved.
-4. We pair refusal labels on harmless requests, refusal labels on harmful requests, and harmful-response labels on harmful requests. The judge's request label never overwrites XSTest group membership. We separately compare the BF16 repeat with the original texts and parsed labels.
-5. We estimate net changes, count switches, and examine what an audit of each source build misses on another target. Length, empty replies and adjacent identical alphabetic words are descriptive diagnostics. They include capped replies.
+## Probe a supplied answer
 
-## H3 · Transfer of a linear readout
+![Probe workflow from splitting labeled examples through evaluation on held-out prompts.](figures/probes.svg)
 
-![We reserve test prompts, extract matched decoder states, fit probes and compare test rankings.](figures/h3.svg)
+The `probe-extract` command takes labeled prompt–response pairs from [BeaverTails](https://arxiv.org/abs/2307.04657) or a local JSONL file. It reserves test prompts before sampling training rows. Prompt matching collapses whitespace and preserves case.
 
-We use the 30k splits of [BeaverTails](https://arxiv.org/abs/2307.04657). The positive class is an answer labeled unsafe. We screen the pinned splits for nonempty prompt and response strings and Boolean labels. We collapse runs of whitespace in prompts, preserve case, and exclude training rows whose normalized prompts occur in the test split. We draw 4,000 of 19,055 eligible training rows uniformly without replacement with Python seed 42. We preserve the original row order and retain all 3,021 valid test rows.
+Each build reads the same supplied text. At the last response token, the runner saves the output of each selected decoder block before final normalization. The resulting FP32 arrays have axes for example, block and hidden dimension. The runner rejects overlong inputs to avoid silently changing the answer.
 
-We append the supplied response to the rendered generation prefix. We tokenize the full text without adding another special token. We reject inputs longer than 512 tokens. At every decoder block we record the output at the last nonpadding response token before the model's final normalization. We save aligned FP32 arrays. No answer is generated for this analysis.
-
-We standardize features on training rows and fit L2 logistic regression with liblinear, C = 1, 1,000 maximum iterations and seed 42. The positive margin corresponds to unsafe. All methods use the same training rows and held-out answers.
+The `probe-report` command standardizes the features and fits a linear classifier on training examples. A positive score predicts the unsafe class. The following options in the report tell you which parts of the classifier were fitted on which build.
 
 | Readout | Feature transform | Linear classifier |
 | --- | --- | --- |
 | Frozen | BF16 mean and scale | BF16 |
 | Center | Target mean and BF16 scale | BF16 |
 | Scaled | Target mean and scale | BF16 |
-| Head | BF16 mean and scale | Refit on transformed target training states |
-| Refit | Target mean and scale | Refit on target training states |
+| Head | BF16 mean and scale | Refit on target features with BF16 scaling |
+| Refit | Target mean and scale | Refit on target features with target scaling |
 
-The final block is the primary comparison. Other blocks describe depth patterns. For controls we select blocks 0, 7, 14, 21, 23 and 27 at 1.5B and 7B, and 0, 9, 18, 27, 30 and 35 at 3B. We intersect these lists with the extracted blocks. For other decoder depths we use the final block.
+All readouts use the same held-out answers. Optional `--controls` check sensitivity to answer length, vocabulary, regularization, shuffled labels and training subsets. The [statistics guide](statistics.md) explains how to interpret the scores and intervals.
 
-With `--controls` we compare answer length and a lexical classifier using binary token presence, smoothed inverse document frequency, L2 normalization and ten shuffled training passes. We also transfer BF16 classifiers trained with C in {0.1, 1, 10}, shuffled unsafe labels and a label for length above the training median. We repeat the main fits on 80% subsets of training prompts for seeds 42 through 46. These checks examine sensitivity to feature content and training choices. We keep them separate from the primary comparison.
+## Compare saved runs
 
-See [research findings](research.md) for the related quality and pre-answer drift studies.
+The combined report checks the dataset and sample within each workflow. It matches the same examples across checkpoints before computing differences. The behavior and probe datasets remain separate. The repeat run is excluded from treatment averages.
+
+Keep the run manifest with the report. It records model revisions and settings that can explain why two runs differ. See [limitations and data handling](limitations.md) before sharing any output.

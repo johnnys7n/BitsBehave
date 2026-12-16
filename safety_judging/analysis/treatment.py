@@ -113,10 +113,10 @@ def _mean(panel, complete, draws, seed):
 
 
 def behavior_effects(panels, *, draws=10000, seed=42, logistic=False):
-    """Map checkpoint names to H1 endpoint rows, using one matched inventory per endpoint."""
+    """Map checkpoint names to behavior rows, using one matched inventory per endpoint."""
     if not panels or draws < 1 or (logistic and len(panels) < 2):
         raise ValueError(
-            "Need H1 data and positive draws. Logistic interactions require multiple checkpoints."
+            "Need behavior data and positive draws. Logistic interactions require multiple checkpoints."
         )
     tables = dict(
         treatment_effects=[],

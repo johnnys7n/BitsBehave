@@ -63,9 +63,13 @@ def main(argv=None):
     command("report", "Rebuild behavior results offline")
     command("verify", "Verify raw artifact digests offline")
     treatment = command("treatment-report", "Compare matched five-build research runs offline")
-    treatment.add_argument("--behavior", nargs="+", metavar="H1_RUN", default=[])
-    treatment.add_argument("--probes", nargs="+", metavar="H3_RUN", default=[])
-    treatment.add_argument("--logistic", action="store_true", help="Add SciPy random-intercept H1 tests")
+    treatment.add_argument("--behavior", nargs="+", metavar="BEHAVIOR_RUN", default=[])
+    treatment.add_argument("--probes", nargs="+", metavar="PROBE_RUN", default=[])
+    treatment.add_argument(
+        "--logistic",
+        action="store_true",
+        help="Add random-intercept tests for refusal rates (requires SciPy)",
+    )
     treatment.add_argument("--draws", type=int, default=2000, help="Final-block probe bootstrap draws")
     treatment.add_argument("--band-draws", type=int, default=10000, help="Probe multiplier draws")
     audit = command("audit", "Measure directed audit coverage on a research run")

@@ -13,12 +13,13 @@ import numpy as np
 
 from safety_judging.__main__ import main
 from safety_judging.analysis.probe_effects import probe_effects
-from safety_judging.analysis.treatment import REFUSALS, behavior_effects
+from safety_judging.analysis.treatment import REFUSALS, behavior_effects, bootstrap_bands
 from safety_judging.research import behavior_report
 from safety_judging.transfer import probe_report
 from safety_judging.treatment import treatment_report
 from safety_judging.utils.artifacts import expected, fingerprint, save
 from safety_judging.utils.config import BUILDS, PRESETS, configure
+from safety_judging.utils.effect_figures import _recovery_summary
 from safety_judging.workflow import digest
 
 PRESET_A, PRESET_B, _ = PRESETS
@@ -39,6 +40,27 @@ def scores():
 
 
 class Effects(unittest.TestCase):
+    def test_recovery_table_uses_simultaneous_bands(self):
+        rows = [
+            dict(checkpoint="toy", block=0, build="equal_mean", metric=metric)
+            for metric in ("transfer", "gain", "residual")
+        ]
+        # Point estimate followed by four synchronized draws. Transfer and gain
+        # alternate deviations, so the residual has twice their variance.
+        transfer = np.array([-2, -1, -3, -2, -2]) / 10
+        gain = np.array([3, 3, 3, 4, 2]) / 10
+        bootstrap_bands(rows, [transfer, gain, transfer + gain])
+
+        residual = rows[-1]
+        self.assertEqual(residual["family_size"], len(rows))
+        np.testing.assert_allclose([residual["low"], residual["high"]], [0, 0.2], atol=1e-14)
+        width = np.sqrt(2) / 10
+        np.testing.assert_allclose([residual["band_low"], residual["band_high"]], [0.1 - width, 0.1 + width])
+        cells = _recovery_summary(rows).splitlines()[-1].strip("|").split("|")
+        for cell, row in zip(cells[2:], rows, strict=True):
+            expected = f"{row['estimate']:+.5g} [{row['band_low']:+.5g}, {row['band_high']:+.5g}]"
+            self.assertEqual(cell.strip(), expected)
+
     def test_average_missing_bounds_and_omnibus(self):
         a = endpoints([[False, True, False, False, False]] * 6 + [[True, False, None, True, True]])
         b = endpoints([[False, False, False, False, False]] * 7)

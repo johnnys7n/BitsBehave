@@ -193,7 +193,7 @@ def probe_report(output, *, with_controls=False, analyze_only=False, draws=2000)
         directory,
         result,
         dict(**effects, ranking=ranking, contrasts=contrasts, threshold_changes=thresholds),
-        "H3 probe transfer",
+        "Probe transfer",
         f"We evaluated {len(truth)} responses from {len(set(groups))} test prompts. "
         f"Final decoder block {total - 1} {'included' if total - 1 in layers else 'omitted'}. "
         "We compute left minus right differences. Bootstrap intervals condition on fitted probes."

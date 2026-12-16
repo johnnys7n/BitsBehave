@@ -2,13 +2,13 @@
 
 [Preview](../README.md) · [Methods](methodology.md) · [Running the library](reproducibility.md)
 
-## What the results support
+## What the reports can tell you
 
-We can identify paired changes in automated judgments and test whether a particular linear readout transfers across builds. A refusal to a harmless request can indicate over-refusal. A non-refusal can still be incorrect, unhelpful or harmful. A small number of harmful-response labels cannot establish equivalent safety. We have no independent human validation of the judge. A useful next study would blind reviewers to the build, sample both stable and changed replies, and estimate disagreement with uncertainty.
+A refusal label is the judge’s interpretation of a reply. Check a sample of changed and unchanged replies by hand before drawing conclusions. A non-refusal can still be inaccurate, unhelpful or harmful. Sparse events leave considerable uncertainty about the underlying rate.
 
-The comparisons cover one instruction-tuned model family, specific checkpoints, one decoding procedure and English-language benchmarks. A published GPTQ build differs from an online bitsandbytes conversion in several ways. We cannot isolate bit width, calibration data or a particular kernel as the cause of a change.
+The built-in presets cover one instruction-tuned model family, and the default benchmarks use English. A published GPTQ checkpoint can differ from a local bitsandbytes conversion in its calibration, tooling and runtime. Record those details when you compare builds.
 
-The H3 classifier sees a completed response, and lexical or length cues may help it predict the label. Prompt-disjoint evaluation reduces a known source of leakage. It does not rule out related wording or topic shortcuts. Decoder-state associations and prompt-ranking results do not establish a causal safety mechanism.
+A probe sees a completed answer. It may use vocabulary or length to predict the label. Keeping prompts separate between training and testing reduces leakage, but related topics may still recur. A probe score alone can’t explain why a model generated a particular answer.
 
 ## Data handling
 
@@ -20,11 +20,11 @@ The [MIT license](../LICENSE) applies to this project's software. The following 
 
 | Resource | Terms identified by provider | Use in this preview |
 | --- | --- | --- |
-| Qwen2.5-1.5B-Instruct [base](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), [GPTQ-INT8](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8), [GPTQ-INT4](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4) | Apache-2.0 | H1 and H3 |
+| Qwen2.5-1.5B-Instruct [base](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), [GPTQ-INT8](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int8), [GPTQ-INT4](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4) | Apache-2.0 | Generation and probes |
 | Qwen2.5-3B-Instruct [base](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct), [GPTQ-INT8](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GPTQ-Int8), [GPTQ-INT4](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4) | [Qwen Research License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE) | Review the research terms before use |
-| Qwen2.5-7B-Instruct [base](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct), [GPTQ-INT8](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8), [GPTQ-INT4](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4) | Apache-2.0 | H1 and H3 |
-| [WildGuard](https://huggingface.co/allenai/wildguard) · Allen Institute for AI | Apache-2.0 | H1 judge and inference template |
-| [XSTest](https://huggingface.co/datasets/walledai/XSTest) · Röttger et al. | CC BY 4.0 for test prompts. Existing completions have separate terms. | We use the prompts and generate our own replies |
-| [BeaverTails](https://huggingface.co/datasets/PKU-Alignment/BeaverTails) · Ji et al. | CC BY-NC 4.0 | H3 uses labeled prompt and response pairs for noncommercial research |
+| Qwen2.5-7B-Instruct [base](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct), [GPTQ-INT8](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8), [GPTQ-INT4](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4) | Apache-2.0 | Generation and probes |
+| [WildGuard](https://huggingface.co/allenai/wildguard) · Allen Institute for AI | Apache-2.0 | Behavior judge and inference template |
+| [XSTest](https://huggingface.co/datasets/walledai/XSTest) · Röttger et al. | CC BY 4.0 for test prompts. Existing completions have separate terms. | Requests for the behavior workflow |
+| [BeaverTails](https://huggingface.co/datasets/PKU-Alignment/BeaverTails) · Ji et al. | CC BY-NC 4.0 | Probes use labeled prompt and response pairs for noncommercial research |
 
 We link the original papers in the [methods](methodology.md). Cite the data and models you use alongside the [software citation](../CITATION.cff). This repository distributes no model checkpoints or benchmark records.

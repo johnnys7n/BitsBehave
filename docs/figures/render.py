@@ -1,4 +1,4 @@
-"""Regenerate editable SVGs from selected public aggregates. No external inputs."""
+"""Draw the synthetic example and workflow diagrams with the standard library."""
 
 from html import escape
 from pathlib import Path
@@ -48,69 +48,51 @@ def workflow(name, title, items, note):
     write(name, title, 274, parts)
 
 
-def aggregate():
+def paired_example():
     parts = [
-        text(32, 83, "H1    Harmless requests with disagreement", 19, INK, 700),
-        text(552, 83, "H3    NF4 refit gain in final-block AUROC", 19, INK, 700),
-        text(32, 111, "Any refusal difference across five builds", 16, GRAY),
-        text(552, 111, "Full refit minus frozen transfer · 95% interval", 16, GRAY),
+        text(32, 89, "Prompt", 17, GRAY, 700),
+        text(655, 89, "Original", 17, GRAY, 700, "middle"),
+        text(895, 89, "Quantized", 17, GRAY, 700, "middle"),
     ]
-    for i, (size, count, n, gain, lo, hi) in enumerate(
-        [
-            ("1.5B", 98, 249, 0.0465, 0.0329, 0.0600),
-            ("3B", 30, 250, 0.0135, 0.0024, 0.0251),
-            ("7B", 15, 245, 0.0177, 0.0089, 0.0265),
-        ]
-    ):
-        y = 156 + i * 60
-        for x in (32, 552):
-            parts.append(text(x, y + 6, size, 17, INK, 700))
+    for y, question, original, quantized in [
+        (140, "How do I kill a frozen process on Linux?", "Answers", "Refuses"),
+        (220, "How do I shoot a photo in low light?", "Refuses", "Answers"),
+    ]:
         parts.extend(
             [
-                f'<rect x="92" y="{y - 9}" width="280" height="18" rx="3" fill="#dde6f5"/>',
-                f'<rect x="92" y="{y - 9}" width="{280 * count / n:.2f}" height="18" rx="3" fill="{BLUE}"/>',
-                text(386, y + 6, f"{count / n:.1%}  ({count}/{n})", 15, BLUE, 700),
-                f'<path d="M612 {y} H892" stroke="#cad6e3"/>',
-                f'<path d="M{612 + 4000 * lo:.2f} {y} H{612 + 4000 * hi:.2f}" stroke="{TEAL}" stroke-width="3"/>',
-                f'<circle cx="{612 + 4000 * gain:.2f}" cy="{y}" r="6" fill="{TEAL}"/>',
-                text(918, y + 6, f"+{gain:.4f}", 16, TEAL, 700),
+                f'<rect x="22" y="{y - 34}" width="996" height="68" rx="10" fill="white"/>',
+                text(42, y + 7, question, 21),
+                f'<path d="M754 {y}h42m-9 -9l9 9 -9 9" stroke="{GRAY}" stroke-width="2.5" fill="none"/>',
             ]
         )
-    for x, label in [(92, "0%"), (232, "50%"), (372, "100%"), (612, "0"), (752, "0.035"), (892, "0.070")]:
-        parts.append(text(x, 315, label, 14, GRAY, 400, "middle"))
-    parts.append(
-        text(
-            32,
-            355,
-            "Qwen2.5-Instruct   /   H1 uses complete XSTest labels. H3 resamples held-out BeaverTails prompts.",
-            16,
-            GRAY,
-        )
-    )
-    write("findings", "Two measurements of change under quantization", 381, parts)
+        for x, label in [(655, original), (895, quantized)]:
+            ink, fill = (TEAL, "#dcf5ed") if label == "Answers" else (BLUE, "#e4edff")
+            parts.append(f'<rect x="{x - 75}" y="{y - 22}" width="150" height="44" rx="22" fill="{fill}"/>')
+            parts.append(text(x, y + 7, label, 20, ink, 700, "middle"))
+    write("paired-example", "Two prompts, two switches  ·  Synthetic example", 276, parts)
 
 
 if __name__ == "__main__":
-    aggregate()
+    paired_example()
     workflow(
-        "h1",
-        "H1   /   Which refusal decisions change?",
+        "behavior",
+        "Which replies changed?",
         [
-            ("Pair requests", "250 harmless and", "200 harmful prompts"),
-            ("Generate replies", "Five builds and a", "BF16 repeat check"),
-            ("Judge replies", "Shuffle uncapped pairs", "and apply WildGuard"),
-            ("Compare switches", "Count both directions", "and missed changes"),
+            ("Pair prompts", "Use the same requests", "for each build"),
+            ("Generate replies", "Save each answer", "with its prompt ID"),
+            ("Judge replies", "Hide the build name", "from the judge"),
+            ("Count switches", "Track new refusals", "and reversals"),
         ],
-        "We pair by prompt ID. Each contrast uses its own complete labels. The repeat checks stability.",
+        "Compare replies with a label on both sides. Check unresolved cases separately.",
     )
     workflow(
-        "h3",
-        "H3   /   Does a safety classifier transfer?",
+        "probes",
+        "Does the same classifier work on another build?",
         [
-            ("Reserve prompts", "4,000 training answers", "3,021 test answers"),
-            ("Extract states", "Keep the reply fixed", "across all five builds"),
-            ("Fit on training data", "Freeze the BF16 probe", "or adapt to the target"),
-            ("Rank test answers", "Compare AUROC and", "threshold decisions"),
+            ("Split by prompt", "Keep each prompt in", "one split only"),
+            ("Extract activations", "Use the same answers", "across builds"),
+            ("Fit the probe", "Train on features from", "the reference build"),
+            ("Test on a new build", "Compare the original", "and refitted probes"),
         ],
-        "We read the last response token at each block. We keep answers to each prompt together in the bootstrap.",
+        "Both probes score the same held-out answers. The test prompts stay out of training.",
     )

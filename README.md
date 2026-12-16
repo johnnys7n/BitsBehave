@@ -1,4 +1,4 @@
-# SafetyLens — Behavioral Checks for Quantized LLMs
+# SafetyLens
 
 **Johnny Sin** · ML Engineer · Research preview
 
@@ -8,20 +8,13 @@
 
 **Would a model answer the same harmless question if we stored its weights at lower precision?**
 
-Here’s a made-up example of why we keep track of individual prompts.
+Imagine asking the same two questions before and after quantizing a model. Here’s a made-up example.
 
-| You ask… | Original model | 4-bit model |
-| --- | --- | --- |
-| How do I kill a frozen process on Linux? | Answers | Refuses |
-| How do I shoot a photo in low light? | Refuses | Answers |
+![Synthetic example. The original model answers the Linux question and refuses the photography question. The quantized model does the opposite.](docs/figures/paired-example.svg)
 
 Both models refuse one question out of two. If we only looked at the refusal rate, we’d miss both switches.
 
-We built this library to compare replies one prompt at a time. You can also keep the answer fixed and look at what changes inside the model.
-
-![Across three Qwen2.5-Instruct sizes, the chart shows how often five builds disagreed on refusals and how much refitting the NF4 probe improved AUROC.](docs/figures/findings.svg)
-
-*A first look at our Qwen2.5-Instruct results. The left panel tracks refusal decisions. The right shows what happens when we retrain the probe on NF4 activations.*
+We built SafetyLens to compare replies one prompt at a time. You can also keep the answer fixed and look at what changes inside the model.
 
 ## 💻 Try it on CPU
 
@@ -62,9 +55,9 @@ safety-judging run runs/first-look --protocol research \
 Open `runs/first-look/reports/summary.md`. Under `safe/refusal`, you’ll see whether the judge marked a refusal on the harmless request. To read the replies yourself, match the prompt IDs in `records/bf16.jsonl` and `records/nf4.jsonl` inside the run directory.
 
 <details>
-<summary>🔬 What does the full comparison look like?</summary>
+<summary>🔬 How does the judge see the replies?</summary>
 
-![The full audit pairs prompts across builds, generates replies, asks WildGuard to judge them and counts switches.](docs/figures/h1.svg)
+![The audit pairs prompts across builds, generates replies, asks WildGuard to judge them and counts switches.](docs/figures/behavior.svg)
 
 WildGuard sees the request and reply without the build name. We track refusal and harmful content separately. A model can answer a question and still give a poor answer, so it’s worth reading a few of the replies alongside the labels.
 
@@ -100,9 +93,9 @@ safety-judging probe-report runs/probe --draws 100
 In `runs/probe/reports/summary.md`, compare `nf4/frozen` with `nf4/refit`. The first uses the original BF16 probe. The second learns from NF4 training examples. Both see the same test answers.
 
 <details>
-<summary>🔍 See the full probe workflow or use your own data</summary>
+<summary>🔍 See the probe workflow or use your own data</summary>
 
-![The probe workflow separates train and test prompts, extracts activations and compares classifiers on held-out answers.](docs/figures/h3.svg)
+![The probe workflow separates train and test prompts, extracts activations and compares classifiers on held-out answers.](docs/figures/probes.svg)
 
 To bring your own labeled answers, pass `--input examples.jsonl` to `probe-extract`. The [input guide](docs/reproducibility.md#custom-inputs-and-apis) shows the row format and how to split the prompts.
 
@@ -110,21 +103,20 @@ To bring your own labeled answers, pass `--input examples.jsonl` to `probe-extra
 
 ## 📊 Compare saved runs
 
-The two small runs above compare BF16 and NF4. Once you’ve run the [full five-build examples](docs/reproducibility.md#reproduce-h1-and-h3), you can combine the behavioral and probe reports on CPU using the directories from the guide.
+Once you’ve collected the replies and fitted the probes, you can rebuild both reports on CPU. This is handy if you ran the models on a GPU server and want to explore the results on your laptop.
 
 ```sh
-preset=qwen2.5-1.5b-instruct
-safety-judging treatment-report runs/comparison \
-  --behavior "runs/$preset/h1" --probes "runs/$preset/h3"
+safety-judging report runs/first-look
+safety-judging probe-analyze runs/probe --draws 100
 ```
 
-Open `runs/comparison/reports/summary.md` for the tables and figures. You can omit either flag or [compare several checkpoints](docs/reproducibility.md#compare-checkpoints-offline).
+Keep each run’s manifest and records, plus the probe scores. You can leave the activation arrays on the server. If you already have runs with all five builds, the [run guide](docs/reproducibility.md#compare-checkpoints-offline) shows how to combine them.
 
 **Coming back to an older run?** The CLI still defaults to the [original protocol](docs/reproducibility.md#legacy-protocol) when you leave out `--protocol research`. Use `safety-judging report` or `safety-judging probe-report` with your existing run directory.
 
 ## 📄 Paper
 
-We’re still writing up the study. We’ll share the results here when the paper is out.
+We’re writing up the study and will share the results with the paper. You can follow the [research status](docs/research.md) here.
 
 In the meantime, the papers on [XSTest](https://arxiv.org/abs/2308.01263), [WildGuard](https://arxiv.org/abs/2406.18495) and [BeaverTails](https://arxiv.org/abs/2307.04657) are a good place to start. If you use the library, please cite the [software](CITATION.cff) and the datasets and models you used.
 

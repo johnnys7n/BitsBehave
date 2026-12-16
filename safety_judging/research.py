@@ -204,7 +204,7 @@ def behavior_report(output):
         dict(
             **effects, rates=rates, comparisons=estimates, coverage=coverage["pairs"], diagnostics=diagnostics
         ),
-        "H1 paired safety audit",
+        "Paired safety audit",
         f"We found disagreement on {coverage['disagree']} of {coverage['complete']} complete harmless requests. "
         "We report target minus reference in percentage points. Intervals resample matched prompts. "
         f"BF16 repeat check (text and parsed label changes) {repeat if repeat is not None else 'omitted'}."

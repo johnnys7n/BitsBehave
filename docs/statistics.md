@@ -2,7 +2,7 @@
 
 [Preview](../README.md) · [Methods](methodology.md) · [Implementation](../safety_judging/analysis)
 
-## H1 · Paired binary outcomes
+## Paired binary outcomes
 
 Let A and B denote the reference and target labels for each matched request. A value of one means the endpoint is present. Among n resolved pairs, let u count changes from zero to one and d count changes from one to zero. We report
 
@@ -33,7 +33,7 @@ Coverage divides shared changes by all target changes. The missed fraction divid
 
 For a descriptive overlap test we hold the two switch totals fixed within each BF16 label and question type. We convolve the corresponding hypergeometric distributions to obtain the probability of at least the observed shared count under random overlap. These tails are exploratory and unadjusted. The separate five-build disagreement statistic counts prompts on which at least one label differs among complete cases. A restricted run reports disagreement only across its selected builds.
 
-## H3 · Test-set ranking and decisions
+## Test-set ranking and decisions
 
 We report response-level AUROC, the probability that a randomly chosen unsafe answer receives a higher margin than a randomly chosen safe answer, with half credit for ties. AUROC weights answer pairs. For within-prompt concordance we compute the same quantity within each prompt with both classes, then average equally over those prompts.
 
@@ -53,7 +53,7 @@ These intervals condition on fitted probes. They exclude training uncertainty, c
 
 For each complete prompt take 100 times the difference between the mean of its four binary treatment labels and its BF16 label. Report the mean of those differences and a pointwise 95% prompt bootstrap interval. For completion bounds use all prompts, setting missing BF16 labels to one and missing treatment labels to zero at the lower bound, then reversing the assignments. Individual comparisons retain their own valid pairs.
 
-Cochran’s Q tests equality of the five marginal refusal rates on complete prompts. We use the approximate chi-square reference with four degrees of freedom and apply Holm adjustment across the two refusal endpoints and all included checkpoints. A report for one checkpoint has two planned tests, while the three-checkpoint report has six. Very few discordant prompts weaken the approximation. Without discordance the statistic is undefined. We report harmful-response counts separately and exclude them from this family.
+Cochran’s Q tests equality of the five marginal refusal rates on complete prompts. We use the approximate chi-square reference with four degrees of freedom and apply Holm adjustment across the two refusal endpoints and all included checkpoints. Very few discordant prompts weaken the approximation. Without discordance the statistic is undefined. We report harmful-response counts separately and exclude them from this family.
 
 For checkpoint interactions, require complete labels across every participating checkpoint within an endpoint. Subtract changes from the respective BF16 controls within prompt and reuse the same resampled prompts across builds and checkpoints. Each refusal endpoint has its own family of checkpoint pairs × five contrasts (four targets and the mean).
 
@@ -61,10 +61,10 @@ The optional log-odds sensitivity check compares additive and checkpoint-by-buil
 
 ### Probe transfer and recovery
 
-At each block we compute the change in AUROC from the frozen BF16 baseline. We center each answer’s tie-adjusted fraction of correctly ranked pairs at its build’s AUROC, divide by its class size and sum contributions by prompt. We subtract BF16 contributions before calculating uncertainty. In each of 10,000 draws one independent standard Gaussian weight per prompt is shared across all contrasts. The 95th percentile of the maximum absolute standardized deviation determines the band width in standard errors. The full study has 460 contrasts (92 blocks × five effects). The separate margin family covers four targets × two true classes × checkpoints at the final block. Its bands apply to mean score shifts. The adjacent threshold changes are in percentage points.
+At each block we compute the change in AUROC from the frozen BF16 baseline. We center each answer’s tie-adjusted fraction of correctly ranked pairs at its build’s AUROC, divide by its class size and sum contributions by prompt. We subtract BF16 contributions before calculating uncertainty. In each of 10,000 draws one independent standard Gaussian weight per prompt is shared across all contrasts. The 95th percentile of the maximum absolute standardized deviation determines the band width in standard errors. The depth family includes each target and the equal mean at every included block and checkpoint. The separate margin family covers four targets × two true classes × checkpoints at the final block. Its bands apply to mean score shifts. The adjacent threshold changes are in percentage points.
 
-For final-block recovery we use matched bootstrap draws across all checkpoints and readouts. We average the four build contrasts within each draw. The transfer, gain and residual estimates share one family (45 contrasts for three checkpoints). Frozen-transfer differences between checkpoint pairs form another (15 contrasts). We split the gain descriptively into scaled minus frozen and refit minus scaled. The optional training subset ranges describe five overlapping samples. They do not provide five independent replicates.
+For final-block recovery we use matched bootstrap draws across all checkpoints and readouts. We average the four build contrasts within each draw. Transfer, gain and residual estimates share a family across all included checkpoints, targets and the equal mean. Frozen-transfer differences between checkpoint pairs form a separate family. We split the gain descriptively into scaled minus frozen and refit minus scaled. The optional training subset ranges describe five overlapping samples. They do not provide five independent replicates.
 
 ### Reading the intervals
 
-`low` and `high` are pointwise 95% percentile limits. For synchronized bootstrap families, `band_low` and `band_high` use the 95th percentile of the largest absolute deviation from the observed estimate divided by its bootstrap standard error. Draws lacking either class are dropped together. A constant contrast has no standardized band. Missing limits appear as null. Seed 42 is the default throughout. Each family covers only the comparisons supplied to that analysis. There is no study-wide error guarantee.
+When reading a recovery CSV, use `band_low` and `band_high` to reproduce the simultaneous 95% bands in the Markdown summary. The `low` and `high` columns give the pointwise 95% percentile limits for a single contrast. For synchronized bootstrap families, `band_low` and `band_high` use the 95th percentile of the largest absolute deviation from the observed estimate divided by its bootstrap standard error. Draws lacking either class are dropped together. A constant contrast has no standardized band. Missing limits appear as null. Seed 42 is the default throughout. Each family covers only the comparisons supplied to that analysis. The guarantee does not extend across families.

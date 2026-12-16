@@ -156,7 +156,7 @@ class Workflows(unittest.TestCase):
             patch.object(workflow, "generate_responses", generate),
             patch.object(workflow, "judge_responses", judge),
         ):
-            out = Path(temp) / "h1"
+            out = Path(temp) / "behavior"
             settings = dict(limit=2, conditions=["bf16", "nf4", "bf16_repeat"])
             with self.assertRaises(RuntimeError):
                 research.run_behavior(out, **settings)
@@ -212,7 +212,7 @@ class Workflows(unittest.TestCase):
                 )
 
         with TemporaryDirectory() as temp, patch.object(research, "Runner", FakeRunner):
-            out = Path(temp) / "h3"
+            out = Path(temp) / "probes"
             data = Path(temp) / "data.jsonl"
             rows = [
                 dict(split=s, unsafe=bool(i % 2), prompt=s + str(i // 2), response="ab" if i % 2 else "a")

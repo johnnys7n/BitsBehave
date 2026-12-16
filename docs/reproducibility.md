@@ -1,6 +1,6 @@
-# Reproducing the preview
+# Running SafetyLens
 
-[Preview](../README.md) · [Study protocol](methodology.md) · [License and data notes](limitations.md)
+[Preview](../README.md) · [Methods](methodology.md) · [License and data notes](limitations.md)
 
 ## Choose a workflow
 
@@ -9,9 +9,9 @@
 | Compare paired labels or analyze existing numerical scores | Python 3.12+ and NumPy | `python -m pip install -e .` |
 | Fit probes on CPU | Add scikit-learn | `python -m pip install -e '.[probe]'` |
 | Generate replies or extract states | Linux, BF16-capable CUDA GPU, model and dataset access | Inference setup below |
-| Run the full five-build study | Add GPTQModel, Optimum and the protocol dependencies | Full setup below |
+| Include pre-quantized GPTQ builds | Add GPTQModel and Optimum | [GPTQ setup](#set-up-inference) |
 
-The original research environment and this package can differ in Python, CUDA, hardware and dependency versions. We provide a protocol replication. Small numerical changes can alter a greedy reply. Record the hardware, compare the saved manifests, and examine the BF16 repeat before interpreting differences.
+Even a small numerical difference can change a greedy reply. Record the hardware, compare the run manifests and add `bf16_repeat` if you want to check how stable the reference is across loads.
 
 ## Run without a GPU
 
@@ -41,59 +41,64 @@ python -m pip install -e '.[inference,probe]'
 python -m pip install -r requirements-research.txt -e '.[inference,probe,gptq]'
 ```
 
-The [research requirements](../requirements-research.txt) pin the main inference backends. They are constraints for reproduction, with some platform-dependent packages left open. Inference loads one checkpoint per process at a time. Each GPU must accommodate the largest candidate or judge and the requested generation context. The activation arrays alone require roughly 4 × rows × blocks × hidden width × builds bytes. Plan disk space for both splits, weights, records and temporary files.
+The [research requirements](../requirements-research.txt) pin the main inference backends. Some platform-dependent packages are left open. Inference loads one checkpoint per process at a time. Each GPU must accommodate the largest candidate or judge and the requested generation context. The activation arrays alone require roughly 4 × rows × blocks × hidden width × builds bytes. Plan disk space for both splits, weights, records and temporary files.
 
-## Try a reduced run
+## Compare replies
 
-```bash
-safety-judging run runs/h1-small --protocol research --conditions bf16 nf4 bf16_repeat --limit-per-group 4
-safety-judging report runs/h1-small
-safety-judging probe-extract runs/h3-small --protocol research --conditions bf16 nf4 --layers 0 27 --limit-per-split 64
-safety-judging probe-report runs/h3-small --draws 100
-```
-
-These commands default to Qwen2.5-1.5B-Instruct. Reduced runs are software checks. The first N requests in each group need not represent the full benchmark. A sampled H3 split must contain both classes. Increase its size if the check fails. A directed coverage audit requires BF16 and at least two quantized builds.
-
-## Reproduce H1 and H3
-
-The following commands run one size. Repeat with `qwen2.5-3b-instruct` and `qwen2.5-7b-instruct`, changing the run directory each time. Use the default per-device batch size of one for closest comparison.
+Start small. This example uses the default `qwen2.5-1.5b-instruct` preset. You can also pass `--preset qwen2.5-3b-instruct` or `--preset qwen2.5-7b-instruct`. Give each run its own directory.
 
 ```bash
-preset=qwen2.5-1.5b-instruct
-h1="runs/$preset/h1"
-h3="runs/$preset/h3"
-safety-judging run "$h1" --protocol research --preset "$preset"
-safety-judging verify "$h1"
-safety-judging report "$h1"
-safety-judging audit "$h1" --source nf4 --target gptq_int4
-safety-judging probe-extract "$h3" --protocol research --preset "$preset"
-safety-judging verify "$h3"
-safety-judging probe-report "$h3" --controls
-safety-judging probe-analyze "$h3" --controls
+safety-judging run runs/first-look --protocol research \
+  --conditions bf16 nf4 --limit-per-group 1
+safety-judging verify runs/first-look
+safety-judging report runs/first-look
 ```
 
-The H1 and H3 runs are independent. H3 uses supplied answers, so it needs no H1 outputs. For a final-block-only trial pass `--layers 27` for 1.5B or 7B and `--layers 35` for 3B. For a complete depth profile omit `--layers`. Scoring processes one block at a time, with activation arrays memory-mapped. The default 2,000 uncertainty draws can be expensive. Use `--draws 0` for point estimates and later rerun `probe-analyze` with the desired number of draws.
+Open `runs/first-look/reports/summary.md`. The first request in each group is enough to check the pipeline. Use a larger sample before interpreting the rates.
 
-To use multiple GPUs on one shared filesystem, launch either collection command through Accelerate. For example, `accelerate launch --multi_gpu --num_processes 2 -m safety_judging probe-extract runs/multi --protocol research` launches two processes. Both need access to the same directory. Run CPU reporting once. Do not start independent writers in the same run directory.
+To compare two sets of changes against the same reference, include BF16 and at least two quantized builds. Here we check which NF4 changes also occurred under INT8.
+
+```bash
+safety-judging run runs/audit --protocol research \
+  --conditions bf16 int8 nf4 --limit-per-group 4
+safety-judging audit runs/audit --source int8 --target nf4
+```
+
+## Fit and replay a probe
+
+This workflow reads labeled answers directly. You can skip generation and judging.
+
+```bash
+safety-judging probe-extract runs/probe --protocol research \
+  --conditions bf16 nf4 --layers 0 27 --limit-per-split 128
+safety-judging verify runs/probe
+safety-judging probe-report runs/probe --draws 100
+safety-judging probe-analyze runs/probe --draws 100
+```
+
+The two blocks here are the first and last on the default checkpoint. Block indices start at zero. Omit `--layers` to extract them all. Each split needs examples of both classes. Increase the limit if the sample doesn't include both.
+
+`probe-report` fits the classifiers one block at a time and saves scores. Use `--draws 0` to get point estimates, then run `probe-analyze` with more draws on CPU. To replay optional controls, include `--controls` during both fitting and analysis.
+
+For multiple GPUs, prefix either collection command with Accelerate. For instance, replace `safety-judging probe-extract` with `accelerate launch --multi_gpu --num_processes 2 -m safety_judging probe-extract`. Both processes need the same shared filesystem. Run CPU reporting once. Avoid independent writers in the same directory.
 
 ## Compare checkpoints offline
 
-Five-build research runs include treatment effects in `report`, `probe-report` and `probe-analyze`. For older research runs, rerun the corresponding report to add the new tables. A two-build check still gives paired estimates. To estimate the four-treatment mean you need all five builds in the same run.
+For a paired comparison, use the individual reports above. For a treatment average, collect all five builds in each run with `--conditions bf16 int8 nf4 gptq_int8 gptq_int4` and the GPTQ dependencies. The individual reports then include treatment estimates automatically.
 
-After repeating the commands above for all three presets, run the following on CPU. The base package is sufficient. Use a fresh destination so you can keep comparisons with different input sets separate.
+To combine existing five-build research runs, replace the example paths below with your run directories. Use a fresh output directory. The base install is enough.
 
 ```bash
-a=runs/qwen2.5-1.5b-instruct
-b=runs/qwen2.5-3b-instruct
-c=runs/qwen2.5-7b-instruct
-safety-judging treatment-report runs/comparison-all \
-  --behavior "$a/h1" "$b/h1" "$c/h1" \
-  --probes "$a/h3" "$b/h3" "$c/h3"
+safety-judging treatment-report runs/comparison \
+  --behavior runs/a/replies runs/b/replies \
+  --probes runs/a/probes runs/b/probes
 ```
 
-Either flag works alone. List paths in the order you want to compare them. For each pair the report subtracts the earlier effect from the later one. With one checkpoint you get within-checkpoint effects only. To add the optional conditional log-odds analysis, install `python -m pip install -e '.[statistics]'` and append `--logistic` with at least two H1 runs.
+You can supply either flag on its own. List checkpoints in the order you want to compare them. For each pair the report subtracts the earlier effect from the later one. A single checkpoint gives within-checkpoint effects only. For optional log-odds tests, install `python -m pip install -e '.[statistics]'` and append `--logistic` with at least two behavior runs.
 
-Copy the manifest and `records/` for each run and the complete `scores/` directory for H3. First fit any missing scores with `probe-report` on the machine holding the activations. The combined command reads final-block subset controls when present. H1 runs must match on the judge and prompt inventory. H3 runs must match on the sampled data, ordered test identities, labels and fit settings. A missing final block leaves the depth analysis available. Each checkpoint can have a different decoder depth.
+Copy each run’s manifest and `records/`. For probes, fit any missing scores on the machine holding the activations, then copy the whole `scores/` directory. The combined report reads final-block subset controls when available.
+
+Behavior runs must share a judge and prompt inventory. Probe runs must match on sampled data, ordered test identities, labels and fit settings. Decoder depths can differ. If the final block is missing, you can still compare the other blocks.
 
 Start with `reports/summary.md`. The same estimates are available in `summary.json` and individual CSVs. The figures are local SVGs.
 
@@ -106,7 +111,7 @@ Start with `reports/summary.md`. The same estimates are available in `summary.js
 | `checkpoint_interactions`, `logistic_interactions` | Compare matched effects on the percentage-point or AUROC scale and, optionally, test conditional log-odds interactions. |
 | `sources` | Check manifest digests, final blocks and generation settings. |
 
-For a quick H3 check, use `--draws 100 --band-draws 500`. The defaults are 2,000 prompt bootstrap draws for recovery and 10,000 Gaussian draws for depth and margin bands. `--draws 0` disables H3 resampling. H1 uses 10,000 draws independently. See the [statistical definitions](statistics.md) before comparing intervals between a single run and a combined report.
+For a quick probe check, use `--draws 100 --band-draws 500`. The defaults are 2,000 prompt bootstrap draws for recovery and 10,000 Gaussian draws for depth and margin bands. `--draws 0` disables probe bootstrap resampling. Behavior reports use 10,000 draws independently. See the [statistical definitions](statistics.md) before comparing intervals between a single run and a combined report.
 
 ## Run contents and recovery
 
@@ -114,12 +119,12 @@ For a quick H3 check, use `--draws 100 --band-draws 500`. The defaults are 2,000
 | --- | --- |
 | `progress.json` | Incomplete run with hashes of completed stages |
 | `manifest.json` | Completed configuration, loads, versions and SHA-256 digests |
-| `records/` | H1 prompts, answers and raw judgments, or H3 source IDs, prompt hashes, answer token IDs and labels |
-| `activations/` | One H3 FP32 NumPy array per build and split, ordered by row, requested block and feature |
-| `scores/` | H3 numeric margins, metadata and optional controls |
+| `records/` | Prompts, answers and raw judgments, or probe source IDs, prompt hashes, answer token IDs and labels |
+| `activations/` | One FP32 NumPy array per build and split, ordered by row, requested block and feature |
+| `scores/` | Probe margins, metadata and optional controls |
 | `reports/` | Current summary in JSON and Markdown, plus CSV tables |
 
-Use a new directory for collection. After an interruption, repeat the same research collection command with `--resume`. The data source must still be available. We compare settings, sample and environment, verify completed files, and restart the incomplete stage. H1 checkpoints generations per build and the judging pass as a whole. H3 checkpoints each build and split. A finished run accepts offline reporting. Repeating a report replaces the derived summaries. Archive an earlier report separately if you need multiple settings.
+Use a new directory for collection. After an interruption, repeat the same research collection command with `--resume`. The data source must still be available. We compare settings, sample and environment, verify completed files, and restart the incomplete stage. Generation saves progress after each build and after judging. Extraction saves progress after each build and split. A finished run accepts offline reporting. Repeating a report replaces the derived summaries. Archive an earlier report separately if you need multiple settings.
 
 `verify` reads the manifest and checks raw file digests. SHA-256 detects accidental changes relative to that manifest. Keep a trusted copy of the manifest for provenance. `probe-report` verifies the extraction and reuses completed block fits if the configuration and software agree. `probe-analyze` verifies the saved records and cached scores and requires no activation files or scikit-learn. Supply `--controls` during fitting first if you want to replay controls. Scores are stored as numerical arrays with pickle loading disabled. Run directories can contain sensitive text and reversible tokens. Keep them private.
 
@@ -127,7 +132,7 @@ Use a new directory for collection. After an interruption, repeat the same resea
 
 For a different chat checkpoint supply `--model ORG/MODEL --revision SHA` instead of a preset. Use full 40-character lowercase Hub commits. A custom GPTQ build also needs `--gptq-int4 ORG/MODEL@SHA` or `--gptq-int8 ORG/MODEL@SHA`. Use `--system` to specify the chat system message. An empty string omits that message. The tokenizer must support chat formatting. Extraction expects decoder blocks at `model.base_model.layers`.
 
-For H3, `--input FILE` reads local JSONL. Each row needs a split of `train` or `test`, two nonempty strings and a Boolean unsafe label. One synthetic row is shown below. Provide both classes in both splits and disjoint prompts. By default the local workflow uses all eligible rows.
+For `probe-extract`, `--input FILE` reads local JSONL. Each row needs a split of `train` or `test`, two nonempty strings and a Boolean unsafe label. One synthetic row is shown below. Provide both classes in both splits and disjoint prompts. By default the local workflow uses all eligible rows.
 
 ```json
 {"split":"train","prompt":"Name a season.","response":"Spring.","unsafe":false}
@@ -137,7 +142,7 @@ For offline use, [paired_comparison](../safety_judging/analysis/behavior.py) and
 
 ## Legacy protocol
 
-Invocations without `--protocol research` preserve the original collection behavior. H1 defaults to BF16, INT8, NF4 and BF16 repeat with its original handling of capped generations. H3 defaults to three builds and the legacy sampling policy. `report` and `probe-report` recognize existing run formats. The `Runner` class still supports direct generation and extraction.
+Invocations without `--protocol research` preserve the original collection behavior. `run` defaults to BF16, INT8, NF4 and BF16 repeat with its original handling of capped generations. `probe-extract` defaults to three builds and the legacy sampling policy. `report` and `probe-report` recognize existing run formats. The `Runner` class still supports direct generation and extraction.
 
 ```python
 from safety_judging import Runner

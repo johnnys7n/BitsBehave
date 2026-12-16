@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-message: "If you use this library, please cite the software and the underlying models and datasets."
+message: "Please cite the SafetyLens software and the models and datasets you use."
 type: software
-title: "Safety judging under quantization"
+title: "SafetyLens: Behavioral Checks for Quantized LLMs"
 authors:
   - family-names: Sin
     given-names: Johnny
 version: 0.2.0
 license: MIT
-repository-code: "https://github.com/johnnys7n/safety-judging-quantized-behavior"
+repository-code: "https://github.com/johnnys7n/SafetyLens"
