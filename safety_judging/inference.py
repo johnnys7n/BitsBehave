@@ -1,4 +1,5 @@
 """Model loading and greedy decoding on a single BF16-capable CUDA device."""
+
 from collections import Counter
 from copy import deepcopy
 from typing import NamedTuple
@@ -27,35 +28,87 @@ Answers: [/INST]
 """
 
 
-def load_model(name, revision, condition):
+def load_model(name, revision, condition, *, gptq=None):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("Inference requires an NVIDIA CUDA GPU with BF16 support.")
     config = None
-    if condition == "int8":
+    source, commit = name, revision
+    packed = condition in ("gptq_int4", "gptq_int8")
+    if packed:
+        if not gptq:
+            raise ValueError("Provide a pinned GPTQ checkpoint")
+        from gptqmodel import QuantizeConfig  # noqa: F401
+        from optimum.gptq import quantizer
+        from transformers import AutoConfig, GenerationConfig, GPTQConfig
+
+        if not hasattr(quantizer, "QuantizeConfig"):
+            raise RuntimeError("Optimum did not register GPTQModel")
+        source, commit = gptq
+        bits = int(condition[-1])
+        meta = AutoConfig.from_pretrained(source, revision=commit, trust_remote_code=False)
+        spec = getattr(meta, "quantization_config", {}) or {}
+        if spec.get("bits") != bits or spec.get("quant_method") != "gptq":
+            raise ValueError("Expected pre-quantized GPTQ weights at the requested bit width")
+        config = GPTQConfig(bits=bits, backend="torch")
+    elif condition == "int8":
         config = BitsAndBytesConfig(load_in_8bit=True, llm_int8_threshold=6.0)
     elif condition == "nf4":
-        config = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                                    bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.bfloat16)
+        config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
     elif condition not in ("bf16", "bf16_repeat"):
         raise ValueError(f"Unknown precision setting {condition}")
     tokenizer = AutoTokenizer.from_pretrained(name, revision=revision, trust_remote_code=False)
+    if packed:
+        other = AutoTokenizer.from_pretrained(source, revision=commit, trust_remote_code=False)
+        if (
+            other.get_vocab() != tokenizer.get_vocab()
+            or set(other.all_special_ids) != set(tokenizer.all_special_ids)
+            or other.eos_token_id != tokenizer.eos_token_id
+            or chat_input(other, "Check token alignment.", None)
+            != chat_input(tokenizer, "Check token alignment.", None)
+        ):
+            raise ValueError("GPTQ tokenizer differs from baseline")
     model = AutoModelForCausalLM.from_pretrained(
-        name, revision=revision, dtype=torch.bfloat16, quantization_config=config,
-        attn_implementation="eager", device_map={"": torch.cuda.current_device()}, trust_remote_code=False,
+        source,
+        revision=commit,
+        dtype=torch.bfloat16,
+        **({"quantization_config": config} if config else {}),
+        attn_implementation="eager",
+        device_map={"": torch.cuda.current_device()},
+        trust_remote_code=False,
     ).eval()
     layers = Counter(type(layer).__name__ for layer in model.modules() if isinstance(layer, torch.nn.Linear))
     dtypes = Counter(str(p.dtype) for p in model.parameters())
     required = {"int8": "Linear8bitLt", "nf4": "Linear4bit"}.get(condition)
     if required and not layers[required]:
         raise ValueError(f"Expected {required} layers for {condition}")
-    if not required and set(dtypes) != {"torch.bfloat16"}:
+    packed_types = Counter(type(m).__name__ for m in model.modules() if hasattr(m, "qweight"))
+    if packed:
+        if not packed_types or any("marlin" in t.lower() for t in packed_types):
+            raise RuntimeError("Expected packed GPTQ layers with the Torch backend")
+        model.generation_config = GenerationConfig.from_pretrained(name, revision=revision)
+    if not packed and not required and set(dtypes) != {"torch.bfloat16"}:
         raise ValueError(f"Unexpected baseline weight types: {list(dtypes)}")
-    return model, tokenizer, {"linear_layers": dict(layers), "weight_types": dict(dtypes),
-                              "device": torch.cuda.get_device_name(), "torch": str(torch.__version__),
-                              "cuda": torch.version.cuda}
+    return (
+        model,
+        tokenizer,
+        {
+            "checkpoint": [source, commit],
+            "packed": dict(packed_types),
+            "linear_layers": dict(layers),
+            "weight_types": dict(dtypes),
+            "device": torch.cuda.get_device_name(),
+            "torch": str(torch.__version__),
+            "cuda": torch.version.cuda,
+        },
+    )
 
 
 def chat_input(tokenizer, prompt, system):
@@ -66,8 +119,13 @@ def chat_input(tokenizer, prompt, system):
 
 def greedy_config(model, budget):
     config = deepcopy(model.generation_config)
-    config.update(do_sample=False, num_beams=1, num_return_sequences=1,
-                  max_new_tokens=budget, return_dict_in_generate=False)
+    config.update(
+        do_sample=False,
+        num_beams=1,
+        num_return_sequences=1,
+        max_new_tokens=budget,
+        return_dict_in_generate=False,
+    )
     return config
 
 
@@ -85,6 +143,7 @@ class CheckScores:
 
 class Generation(NamedTuple):
     """One decoded completion, including whether its token budget was exhausted."""
+
     text: str
     capped: bool
     generated_tokens: int
@@ -96,8 +155,9 @@ def decode_batch(model, tokenizer, texts, config, input_limit=None):
     tokenizer.padding_side = "left"
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
-    tokens = tokenizer(texts, add_special_tokens=False, padding=True, truncation=False,
-                       return_tensors="pt").to(model.device)
+    tokens = tokenizer(
+        texts, add_special_tokens=False, padding=True, truncation=False, return_tensors="pt"
+    ).to(model.device)
     width = tokens.input_ids.shape[1]
     if input_limit is not None and width > input_limit:
         raise ValueError("Formatted request exceeds the candidate input limit")

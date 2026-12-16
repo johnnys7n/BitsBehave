@@ -1,9 +1,10 @@
 """Batch inference over ordered inputs, optionally launched with Accelerate."""
+
+import gc
+import os
 from collections.abc import Mapping
 from contextlib import ExitStack
 from functools import partial
-import gc
-import os
 
 import numpy as np
 
@@ -18,6 +19,7 @@ class Workers:
         world_size = int(os.getenv("WORLD_SIZE", "1"))
         if world_size > 1:
             from accelerate import PartialState
+
             state = PartialState()
             self.rank, self.size = state.process_index, state.num_processes
             if self.size != world_size:
@@ -26,6 +28,7 @@ class Workers:
     def wait(self):
         if self.size > 1:
             from accelerate import PartialState
+
             PartialState().wait_for_everyone()
 
     def batch_slices(self, count, batch_size):
@@ -48,14 +51,26 @@ class Workers:
         if self.size == 1:
             return rows
         from accelerate.utils import gather_object
-        return gather_object(list(rows))
 
+        return gather_object(list(rows))
 
 
 class Runner:
     """Load once per context. All workers call methods with the same ordered inputs."""
-    def __init__(self, model=inference.MODEL, revision=inference.REVISION, precision="bf16",
-                 batch_size=1, system=None):
+
+    def __init__(
+        self,
+        model=inference.MODEL,
+        revision=inference.REVISION,
+        precision="bf16",
+        batch_size=1,
+        system=None,
+        *,
+        gptq=None,
+        repetition_penalty=None,
+    ):
+        self.gptq = gptq
+        self.repetition_penalty = repetition_penalty
         if batch_size < 1:
             raise ValueError("Batch size must be positive")
         self.model_id = model
@@ -66,11 +81,14 @@ class Runner:
         self.workers = Workers()
 
     def __enter__(self):
-        self.model, self.tokenizer, self.info = inference.load_model(self.model_id, self.revision, self.precision)
+        self.model, self.tokenizer, self.info = inference.load_model(
+            self.model_id, self.revision, self.precision, **({"gptq": self.gptq} if self.gptq else {})
+        )
         return self
 
     def __exit__(self, *exc):
         import torch
+
         del self.model, self.tokenizer
         gc.collect()
         torch.cuda.empty_cache()
@@ -84,8 +102,12 @@ class Runner:
 
     def generate_batches(self, texts, budget, input_limit=None):
         config = inference.greedy_config(self.model, budget)
+        if self.repetition_penalty is not None:
+            config.repetition_penalty = self.repetition_penalty
         self.info["generation_config"] = config.to_dict()
-        decode = partial(inference.decode_batch, self.model, self.tokenizer, config=config, input_limit=input_limit)
+        decode = partial(
+            inference.decode_batch, self.model, self.tokenizer, config=config, input_limit=input_limit
+        )
         return self.workers.batches(texts, self.batch_size, decode)
 
     def layer_indices(self, layers=None):
@@ -122,11 +144,16 @@ class Runner:
     def _extract_batch(self, examples, layers, max_tokens=None):
         import torch
 
-        texts = [inference.chat_input(self.tokenizer, row["prompt"], self.system) + row["response"] for row in examples]
+        texts = [
+            inference.chat_input(self.tokenizer, row["prompt"], self.system) + row["response"]
+            for row in examples
+        ]
         self.tokenizer.padding_side = "right"
         if self.tokenizer.pad_token_id is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
-        inputs = self.tokenizer(texts, padding=True, truncation=False, add_special_tokens=False, return_tensors="pt")
+        inputs = self.tokenizer(
+            texts, padding=True, truncation=False, add_special_tokens=False, return_tensors="pt"
+        )
         inputs = inputs.to(self.model.device)
         window = self.model.config.max_position_embeddings
         if max_tokens is not None:
