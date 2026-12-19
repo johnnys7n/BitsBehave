@@ -18,6 +18,8 @@ jobs:
         env:
           HF_HUB_OFFLINE: "1"
       - run: |
+          bitsbehave --help
+          python examples/private_policy.py
           python examples/behavioral_audit.py
           python examples/probe_transfer.py
           python examples/treatment_effects.py

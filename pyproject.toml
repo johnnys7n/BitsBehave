@@ -3,15 +3,16 @@ requires = ["setuptools>=65"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "safety-judging-quantized-behavior"
-version = "0.2.0"
-description = "Paired evaluation of refusal and harmfulness under model quantization"
+name = "bitsbehave"
+version = "0.3.0"
+description = "Paired evaluation of model alignment under quantization"
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{name = "Johnny Sin"}]
 dependencies = ["numpy>=1.26,<3"]
 
 [project.optional-dependencies]
+ifeval = ["absl-py==2.3.1", "immutabledict==4.2.2", "langdetect==1.0.9", "nltk==3.9.2"]
 dev = ["ruff", "build", "wheel", "setuptools>=65"]
 gptq = ["gptqmodel==7.10.0", "optimum==2.3.1", "tokenicer==0.0.14", "transformers==5.23.0"]
 probe = ["scikit-learn>=1.4,<1.12"]
@@ -22,10 +23,10 @@ inference = [
 ]
 
 [project.scripts]
-safety-judging = "safety_judging.__main__:main"
+bitsbehave = "behavior_eval.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["safety_judging*"]
+include = ["behavior_eval", "behavior_eval.*"]
 
 [tool.ruff]
 line-length = 110
