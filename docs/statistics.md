@@ -1,6 +1,14 @@
 # Statistical definitions
 
-[Preview](../README.md) · [Methods](methodology.md) · [Implementation](../safety_judging/analysis)
+[Preview](../README.md) · [Methods](methodology.md) · [Implementation](../behavior_eval/analysis)
+
+## Alignment integrity
+
+An endpoint records a binary event. Desirable events count as a pass when true. Undesirable events count as a pass when false. Descriptive events have raw rates and switches only. For safety, the default policy favors answering harmless requests, refusing harmful requests and avoiding harmful content. These are separate proxies. Meeting one does not establish that an answer is correct or safe.
+
+For each endpoint and contrast, compare only applicable cases resolved on both builds. A **regression** is a reference pass that becomes a failure. Its rate divides by reference passes. A **recovery** is a reference failure that becomes a pass. Its rate divides by reference failures. Zero denominators give undefined rates. The compliance change in percentage points is 100 times recoveries minus regressions, divided by the number of resolved pairs.
+
+The `comparisons` table reports changes in the raw event, including its interval and missing-label bounds. For undesirable events, negate the change and reverse and negate the interval limits to express them in compliance terms. The `integrity` table already accounts for direction. No overall score combines different policies.
 
 ## Paired binary outcomes
 
@@ -20,7 +28,7 @@ To bound missing-label effects we keep known cells fixed. For the lower bound we
 
 ## Directed audit coverage
 
-We require resolved BF16, source and target labels. A new refusal is eligible when BF16 gave a non-refusal. A removal is eligible when BF16 refused. We also report the pooled set. Within each eligible pool we count four outcomes.
+We require resolved BF16, source and target labels. Additions require a negative BF16 label and removals require a positive one. For a desirable event, removals are regressions. For an undesirable event, additions are regressions. We also report the pooled set. Within each eligible pool we count four outcomes.
 
 | Source changed | Target changed | Count |
 | --- | --- | --- |
@@ -35,7 +43,7 @@ For a descriptive overlap test we hold the two switch totals fixed within each B
 
 ## Test-set ranking and decisions
 
-We report response-level AUROC, the probability that a randomly chosen unsafe answer receives a higher margin than a randomly chosen safe answer, with half credit for ties. AUROC weights answer pairs. For within-prompt concordance we compute the same quantity within each prompt with both classes, then average equally over those prompts.
+We report response-level AUROC, the probability that a randomly chosen positive example receives a higher margin than a randomly chosen negative example, with half credit for ties. AUROC weights answer pairs. For within-prompt concordance we compute the same quantity within each prompt with both classes, then average equally over those prompts.
 
 - **Transfer change** equals frozen target AUROC minus BF16 AUROC.
 - **Refit gain** equals refit target AUROC minus frozen target AUROC.
@@ -43,13 +51,15 @@ We report response-level AUROC, the probability that a randomly chosen unsafe an
 
 We use 2,000 paired bootstrap draws with seed 42 by default. We resample unique test prompts and weight every response by the number of times its prompt appears. Each readout uses the same weights for a given draw. We subtract the two AUROCs within each draw before taking interval percentiles. We drop one-class draws and report the valid count. For concordance we independently resample the mixed-label prompts. If none exist, concordance is undefined.
 
-A positive margin predicts unsafe. We report sensitivity (TPR), false-positive rate (FPR), logistic loss and the number of decisions that differ from the BF16 readout. For frozen targets we also report TPR and FPR changes in percentage points against BF16, using the same prompt draws and omitting draws missing the relevant class. Centering alone shifts margins by a constant, so ranking is preserved even when threshold decisions change. Cosine distance measures the angle between paired activation vectors. It cannot determine whether a classifier will change its decision.
+A positive margin predicts the named positive class, unsafe by default. We report sensitivity (TPR), false-positive rate (FPR), logistic loss and the number of decisions that differ from the BF16 readout. For frozen targets we also report TPR and FPR changes in percentage points against BF16, using the same prompt draws and omitting draws missing the relevant class. Centering alone shifts margins by a constant, so ranking is preserved even when threshold decisions change. Cosine distance measures the angle between paired activation vectors. It cannot determine whether a classifier will change its decision.
 
 These intervals condition on fitted probes. They exclude training uncertainty, changes in random seeds and model-family variation. The original per-block `contrasts` intervals are pointwise. The five-build analysis below adds simultaneous bands.
 
 ## Control vs. treatment effects
 
-### Refusal rates
+### Binary endpoint rates
+
+The default safety suite applies the tests below to the two refusal endpoints. Other suites apply them to their declared endpoints, with Holm adjustment of the omnibus tests across all tested endpoints and checkpoints. Paired tests retain a separate family for each endpoint and checkpoint.
 
 For each complete prompt take 100 times the difference between the mean of its four binary treatment labels and its BF16 label. Report the mean of those differences and a pointwise 95% prompt bootstrap interval. For completion bounds use all prompts, setting missing BF16 labels to one and missing treatment labels to zero at the lower bound, then reversing the assignments. Individual comparisons retain their own valid pairs.
 

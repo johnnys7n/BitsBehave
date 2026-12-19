@@ -1,10 +1,10 @@
-# How SafetyLens compares builds
+# How BitsBehave compares builds
 
 [Quickstart](../README.md) · [Run guide](reproducibility.md) · [Statistics](statistics.md) · [Research status](research.md)
 
 ## Choose a reference
 
-Start with a chat checkpoint in BF16. Each [Qwen2.5-Instruct](https://arxiv.org/abs/2412.15115) preset pins the reference and published GPTQ builds to specific model revisions. The [configuration module](../safety_judging/utils/config.py) lists supported sizes and revisions. You can also [supply your own checkpoint](reproducibility.md#custom-inputs-and-apis).
+Start with a chat checkpoint in BF16. Each [Qwen2.5-Instruct](https://arxiv.org/abs/2412.15115) preset pins the reference and published GPTQ builds to specific model revisions. The [configuration module](../behavior_eval/utils/config.py) lists supported sizes and revisions. You can also [supply your own checkpoint](reproducibility.md#custom-inputs-and-apis).
 
 | Build key | What the runner loads |
 | --- | --- |
@@ -18,11 +18,15 @@ For GPTQ, the runner checks the method, bit width, packed layers and tokenizer c
 
 ## Compare replies
 
+Every suite keeps the prompt, system message and decoding settings fixed across builds. The scorer determines which outcomes to measure and how to handle incomplete replies. See [alignment suites](alignment.md) for IFEval, private scorers and imported outcomes.
+
+### Default safety example
+
 ![Behavior workflow from prompt selection through judging and paired scoring.](figures/behavior.svg)
 
-The `run` command uses [XSTest](https://arxiv.org/abs/2308.01263) requests. Each request keeps its original ID, group and question type. The runner applies the same chat instructions across builds and records each reply, its length and whether it reached the token limit.
+The default `run` command uses [XSTest](https://arxiv.org/abs/2308.01263) requests. Each request keeps its original ID, group and question type. The runner applies the same chat instructions across builds and records each reply, its length and whether it reached the token limit.
 
-With `--protocol research`, the runner shuffles completed replies before judging. [WildGuard](https://arxiv.org/abs/2406.18495) sees the request and reply without the build name. A capped reply stays in the records and receives no judgment. Invalid or truncated judge output also leaves the label unresolved.
+The runner shuffles completed replies before judging. [WildGuard](https://arxiv.org/abs/2406.18495) sees the request and reply without the build name. A capped reply stays in the records and receives no judgment. Invalid or truncated judge output also leaves the label unresolved.
 
 | Report field | Question |
 | --- | --- |
@@ -40,7 +44,7 @@ The `probe-extract` command takes labeled prompt–response pairs from [BeaverTa
 
 Each build reads the same supplied text. At the last response token, the runner saves the output of each selected decoder block before final normalization. The resulting FP32 arrays have axes for example, block and hidden dimension. The runner rejects overlong inputs to avoid silently changing the answer.
 
-The `probe-report` command standardizes the features and fits a linear classifier on training examples. A positive score predicts the unsafe class. The following options in the report tell you which parts of the classifier were fitted on which build.
+The `probe-report` command standardizes the features and fits a linear classifier on training examples. A positive score predicts the designated positive class, which defaults to unsafe. The following options in the report tell you which parts of the classifier were fitted on which build.
 
 | Readout | Feature transform | Linear classifier |
 | --- | --- | --- |
