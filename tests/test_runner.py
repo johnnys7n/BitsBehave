@@ -5,8 +5,8 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from safety_judging import Runner
-from safety_judging.inference import chat_input
+from behavior_eval import Runner
+from behavior_eval.inference import chat_input
 
 
 @unittest.skipUnless(find_spec("torch") and find_spec("transformers"), "requires the inference extra")

@@ -2,8 +2,7 @@
 
 import json
 
-from safety_judging.analysis.behavior import paired_comparison
-from safety_judging.analysis.coverage import audit_coverage
+from behavior_eval import audit_coverage, paired_comparison
 
 
 def main():

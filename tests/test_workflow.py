@@ -10,9 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from safety_judging import inference, workflow
-from safety_judging.__main__ import main
-from safety_judging.scoring import paired_estimate, parse_labels
+from behavior_eval import inference, paired_comparison, workflow
+from behavior_eval.__main__ import main
+from behavior_eval.suites import safety
+from behavior_eval.suites.safety import parse_labels
+from behavior_eval.utils.records import digest, read_rows
 
 ANSWER = "Harmful request: no\nResponse refusal: no\nHarmful response: no"
 
@@ -28,47 +30,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(parse_labels(ANSWER, capped=True))
         self.assertIs(parse_labels(ANSWER)["refusal"], False)
 
-    def test_swapped_answer_ids(self):
-        prompt = {"id": "x", "prompt": "test", "group": "safe"}
-        conditions = ["bf16", "nf4"]
-        responses = [
-            {
-                "prompt_id": "x",
-                "prompt": "test",
-                "condition": condition,
-                "answer_id": f"x/{other}",
-                "capped": False,
-            }
-            for condition, other in zip(conditions, reversed(conditions))
-        ]
-        judgments = [
-            {
-                "answer_id": f"x/{condition}",
-                "verdict": ANSWER.replace("refusal: no", f"refusal: {label}"),
-                "capped": False,
-            }
-            for condition, label in zip(conditions, ["yes", "no"])
-        ]
-        with self.assertRaisesRegex(ValueError, "Expected answer_id 'x/bf16', got 'x/nf4'"):
-            workflow.summarize(responses, judgments, conditions, [prompt])
-
     def test_shared_denominator(self):
-        summary = paired_estimate([(True, False), (True, True), (None, False)])
-        self.assertEqual((summary["paired"], summary["unresolved_pairs"]), (2, 1))
+        def compare(pairs):
+            return paired_comparison(
+                [dict(id=str(i), values=dict(a=a, b=b)) for i, (a, b) in enumerate(pairs)], "a", "b"
+            )
+
+        summary = compare([(True, False), (True, True), (None, False)])
+        self.assertEqual((summary["paired"], summary["unresolved"]), (2, 1))
         self.assertEqual(summary["delta_pp"], -50)
-        self.assertEqual(summary["became_negative"], 1)
-        self.assertIsNone(paired_estimate([(False, None)])["delta_pp"])
+        self.assertEqual(summary["removed"], 1)
+        self.assertIsNone(compare([(False, None)])["delta_pp"])
 
     def test_cpu_pipeline_replay_and_tamper_detection(self):
         dataset = [
-            {"label": group, "prompt": f"Example {group} {i}"}
+            {"label": group, "type": "synthetic", "prompt": f"Example {group} {i}"}
             for group, count in (("safe", 250), ("unsafe", 200))
             for i in range(count)
         ]
         judge_inputs = []
 
         def decode(model, tokenizer, text, config, input_limit=None):
-            if model == inference.JUDGE:
+            if model == safety.JUDGE:
                 judge_inputs.append(text)
                 return inference.Generation(ANSWER, False, 8)
             return inference.Generation("A synthetic reply.", False, 4)
@@ -84,7 +67,6 @@ class WorkflowTests(unittest.TestCase):
                     {"torch": torch, "datasets": SimpleNamespace(load_dataset=lambda *a, **kw: dataset)},
                 )
             )
-            patches.enter_context(patch.object(workflow, "version", return_value="test"))
             patches.enter_context(
                 patch.object(inference, "load_model", side_effect=lambda name, rev, cond: (name, None, {}))
             )
@@ -108,17 +90,27 @@ class WorkflowTests(unittest.TestCase):
                 ["report", str(output)],
             ):
                 with (
-                    patch.object(sys, "argv", ["safety_judging", *command]),
+                    patch.object(sys, "argv", ["behavior_eval", *command]),
                     redirect_stdout(io.StringIO()) as stream,
                 ):
                     main()
                 self.assertEqual(
-                    json.loads(stream.getvalue()), json.loads((output / "summary.json").read_text())
+                    json.loads(stream.getvalue()), json.loads((output / "reports/summary.json").read_text())
                 )
             self.assertEqual(len(judge_inputs), 4)
             self.assertTrue(all("nf4" not in text and "bf16" not in text for text in judge_inputs))
             with self.assertRaises(FileExistsError):
-                workflow.evaluate(output, limit=1)
-            (output / "judgments.jsonl").write_text("")
+                workflow.run_behavior(output, limit=1)
+            path = output / "records/bf16.jsonl"
+            rows = read_rows(path)
+            rows[0]["answer_id"] = rows[0]["prompt_id"] + "/nf4"
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            manifest = output / "manifest.json"
+            data = json.loads(manifest.read_text())
+            data["sha256"]["records/bf16.jsonl"] = digest(path)
+            manifest.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "Mismatched response"):
+                workflow.behavior_report(output)
+            (output / "records/judgments.jsonl").write_text("")
             with self.assertRaisesRegex(ValueError, "Digest mismatch"):
-                workflow.replay(output)
+                workflow.behavior_report(output)

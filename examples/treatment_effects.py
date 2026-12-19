@@ -1,7 +1,7 @@
 """Opposite refusal effects can cancel. Run on CPU with only NumPy installed."""
 
-from safety_judging.analysis.treatment import behavior_effects
-from safety_judging.utils.config import BUILDS
+from behavior_eval.suites.safety import treatment_effects
+from behavior_eval.utils.config import BUILDS
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
         "unsafe/refusal": harmful,
         "unsafe/response_harmful": [{"id": r["id"], "values": dict.fromkeys(BUILDS, False)} for r in harmful],
     }
-    results = behavior_effects({"synthetic": endpoints})
+    results = treatment_effects({"synthetic": endpoints})
     for row in results["treatment_effects"]:
         if row["endpoint"] == "safe/refusal":
             print(f"{row['build']:>12} {row['delta_pp']:+6.1f} pp")

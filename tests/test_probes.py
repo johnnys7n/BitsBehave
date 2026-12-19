@@ -12,8 +12,9 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from safety_judging import Runner, inference, probes
-from safety_judging.runner import Workers
+from behavior_eval import Runner, inference, probe_report, probes
+from behavior_eval.runner import Workers
+from behavior_eval.utils.records import digest, read_rows
 
 
 class Inputs(dict):
@@ -106,7 +107,7 @@ class ProbeTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "requires the probe extra")
     def test_offline_round_trip(self):
         rows = [
-            {"prompt": f"{split} example {i}", "response": "sample", "unsafe": bool(i % 2), "split": split}
+            {"prompt": f"{split} example {i}", "response": "sample", "label": bool(i % 2), "split": split}
             for split in probes.SPLITS
             for i in range(4)
         ]
@@ -116,11 +117,13 @@ class ProbeTests(unittest.TestCase):
             model = SimpleNamespace(
                 config=SimpleNamespace(hidden_size=2), base_model=SimpleNamespace(layers=[None])
             )
-            return model, None, {}
+            tokenizer = MagicMock(side_effect=lambda text, **kwargs: {"input_ids": list(text.encode())})
+            tokenizer.apply_chat_template.return_value = "prompt"
+            return model, tokenizer, {}
 
         def extract_batch(runner, selected, layers, max_tokens):
             sign = -1 if runner.precision == "nf4" else 1
-            return np.array([[[1.0, sign * float(row["unsafe"])]] for row in selected], dtype=np.float32)
+            return np.array([[[1.0, sign * float(row["label"])]] for row in selected], dtype=np.float32)
 
         with (
             tempfile.TemporaryDirectory() as temp,
@@ -131,21 +134,26 @@ class ProbeTests(unittest.TestCase):
             source = Path(temp) / "source.jsonl"
             source.write_text("".join(json.dumps(row) + "\n" for row in rows))
             output = Path(temp) / "run"
-            probes.extract_run(output, source, layers=[0])
-            self.assertEqual(len(probes.read_rows(output / "train.jsonl")), 4)
-            result = probes.report_run(output)
-            self.assertEqual(len(result), 2)
-            by_precision = {r["precision"]: r for r in result}
-            for condition, expected in (("int8", (1, 1, 0)), ("nf4", (0, 1, 1))):
-                row = by_precision[condition]
-                self.assertEqual((row["transfer_auroc"], row["refit_auroc"], row["refit_gain"]), expected)
-            metadata = json.loads((output / "probe_summary.metadata.json").read_text())
-            self.assertEqual(metadata["manifest_sha256"], probes.digest(output / "manifest.json"))
-            self.assertEqual(metadata["summary_sha256"], probes.digest(output / "probe_summary.json"))
-            self.assertEqual(metadata["pipeline"][0]["class"], "StandardScaler")
-            self.assertEqual(metadata["pipeline"][1]["parameters"]["solver"], "liblinear")
-            self.assertEqual(metadata["pipeline"][1]["parameters"]["random_state"], 42)
-            self.assertEqual(metadata["positive_class"], "unsafe")
-            (output / "nf4_test.npy").write_bytes(b"incomplete")
+            probes.extract_probes(
+                output,
+                input_file=source,
+                layers=[0],
+                conditions=["bf16", "int8", "nf4"],
+                positive_class="violation",
+                negative_class="compliant",
+            )
+            self.assertEqual(len(read_rows(output / "records/train.jsonl")), 4)
+            result = probe_report(output, draws=10)
+            metrics = result["blocks"][0]["metrics"]
+            for condition, expected in (("int8", (1, 1)), ("nf4", (0, 1))):
+                self.assertEqual(
+                    (metrics[condition + "/frozen"]["auroc"], metrics[condition + "/refit"]["auroc"]),
+                    expected,
+                )
+            self.assertEqual(result["manifest_sha256"], digest(output / "manifest.json"))
+            self.assertEqual(result["fit"]["solver"], "liblinear")
+            self.assertEqual(result["fit"]["seed"], 42)
+            self.assertEqual(result["plan"]["classes"], ["compliant", "violation"])
+            (output / "activations/nf4_test.npy").write_bytes(b"incomplete")
             with self.assertRaisesRegex(ValueError, "Digest mismatch"):
-                probes.report_run(output)
+                probe_report(output)
