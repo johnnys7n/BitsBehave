@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 · BitsBehave (unreleased)
 
+- Consolidated the Python API in `behavior_eval` and the command line in `bitsbehave`. Removed the old command aliases, protocol selector and duplicate collection workflows.
+- Added strict IFEval, local scoring callbacks, offline imports, per-requirement regressions and recoveries, endpoint-specific audits and aggregate exports.
+- Added named binary probe classes and suite-aware treatment reports. Runs use manifest format three. Local probe data uses a Boolean `label` with explicit class names.
 - Replaced preliminary study tables and figures with synthetic examples and workflow guides. We withdrew the previous summary because it reported two simultaneous confidence bands incorrectly. The underlying calculations are unchanged.
 - Added equal-weight treatment effects, omnibus refusal tests, simultaneous probe bands and final-block recovery summaries to five-build research reports.
-- Added offline `treatment-report` comparisons across checkpoints, with optional SciPy log-odds sensitivity tests, aggregate CSV tables and SVG figures. Existing research records and cached scores can be replayed without conversion.
+- Added offline `treatment-report` comparisons across checkpoints, with optional SciPy log-odds sensitivity tests, aggregate CSV tables and SVG figures. Current records and cached scores can be replayed offline.
 
 ## 0.2.0 · Research preview
 
