@@ -2,18 +2,22 @@
 
 from pathlib import Path
 
+from . import suites
+from .analysis.behavior import integrity
 from .analysis.probe_effects import probe_effects
-from .analysis.treatment import TARGETS, behavior_effects
-from .research import read_behavior
+from .analysis.treatment import TARGETS
 from .transfer import _load_controls, _load_scores, _records
 from .utils.artifacts import report, verify
 from .utils.config import BUILDS, PRESETS, checkpoint
-from .workflow import digest
+from .utils.records import digest
+from .workflow import read_behavior
 
 
 def _check_plan(plan, pins):
     if not set(BUILDS).issubset(plan["conditions"]):
         raise ValueError("Treatment reports require BF16, INT8, NF4, GPTQ-INT8 and GPTQ-INT4")
+    if plan["kind"] == "scores":
+        raise ValueError("Treatment reports require pinned checkpoints, unavailable for imported scores")
     name = plan["model"]
     identity = {
         "bf16": checkpoint(name, plan["revision"]),
@@ -30,7 +34,7 @@ def _check_plan(plan, pins):
 def _inventory(plans, plan, fields):
     key = tuple(plan[field] for field in fields)
     if plans.setdefault(plan["kind"], key) != key:
-        raise ValueError(f"Inconsistent {plan['kind']} dataset, judge or sample")
+        raise ValueError(f"Inconsistent {plan['kind']} dataset, judge, policy or sample")
 
 
 def _blocks(runs):
@@ -70,7 +74,26 @@ def treatment_report(output, *, behavior=(), probes=(), logistic=False, draws=20
         name = _check_plan(plan, pins)
         if name in panels:
             raise ValueError("Duplicate behavior checkpoint")
-        _inventory(inventories, plan, ("dataset", "dataset_revision", "judge", "judge_revision", "sample"))
+        behavior_plan = plan
+        _inventory(
+            inventories,
+            dict(
+                plan, policy_version=plan.get("policy_version"), scorer_packages=plan.get("scorer_packages")
+            ),
+            (
+                "dataset",
+                "dataset_revision",
+                "judge",
+                "judge_revision",
+                "sample",
+                "suite",
+                "suite_version",
+                "endpoints",
+                "incomplete",
+                "policy_version",
+                "scorer_packages",
+            ),
+        )
         panels[name] = endpoints
         sources.append(
             dict(
@@ -90,9 +113,10 @@ def treatment_report(output, *, behavior=(), probes=(), logistic=False, draws=20
         name = _check_plan(plan, pins)
         if name in runs:
             raise ValueError("Duplicate probe checkpoint")
-        _inventory(inventories, plan, ("dataset", "source_revision", "sample"))
+        classes = plan["classes"]
+        _inventory(inventories, plan, ("dataset", "source_revision", "sample", "classes"))
         rows = _records(path)["test"]
-        keys = [(r["source_index"], r["prompt_sha256"], r["unsafe"]) for r in rows]
+        keys = [(r["source_index"], r["prompt_sha256"], r["label"]) for r in rows]
         if test is not None and test != keys:
             raise ValueError("Held-out answer order, prompt groups or labels differ")
         test = keys
@@ -116,20 +140,40 @@ def treatment_report(output, *, behavior=(), probes=(), logistic=False, draws=20
     settings = dict(control="bf16", weights={k: 0.25 for k in TARGETS}, seed=42)
     if panels:
         settings.update(behavior_draws=10000, logistic=logistic)
-        tables.update(behavior_effects(panels, logistic=logistic))
+        directions = behavior_plan["endpoints"]
+        settings.update(
+            suite=behavior_plan["suite"],
+            endpoints=directions,
+            policy_version=behavior_plan.get("policy_version"),
+        )
+        tables.update(suites.treatment_effects(behavior_plan, panels, logistic=logistic))
+        tables["integrity"] = [
+            dict(
+                checkpoint=r["checkpoint"],
+                endpoint=r["endpoint"],
+                **integrity(panels[r["checkpoint"]][r["endpoint"]], r, directions[r["endpoint"]]),
+            )
+            for r in tables["paired_tests"]
+        ]
         if len(panels) > 1:
-            for endpoint in ("safe/refusal", "unsafe/refusal"):
+            for endpoint in dict.fromkeys(row["endpoint"] for row in tables["omnibus_tests"]):
                 if not any(r["endpoint"] == endpoint for r in tables["checkpoint_interactions"]):
                     notes.append(f"No complete prompts across checkpoints for {endpoint}.")
     if runs:
         settings.update(
+            classes=classes,
             probe_draws=draws,
             band_draws=band_draws if draws else 0,
             test_answers=len(test),
             test_prompts=len({r[1] for r in test}),
         )
         probe_tables = probe_effects(
-            _blocks(runs), [r[2] for r in test], [r[1] for r in test], draws=draws, band_draws=band_draws
+            _blocks(runs),
+            [r[2] for r in test],
+            [r[1] for r in test],
+            draws=draws,
+            band_draws=band_draws,
+            classes=classes,
         )
         for key, rows in probe_tables.items():
             tables.setdefault(key, []).extend(rows)

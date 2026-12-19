@@ -10,7 +10,6 @@ from .behavior import comparisons, validate
 
 TARGETS = BUILDS[1:]
 MEAN = "equal_mean"
-REFUSALS = ("safe/refusal", "unsafe/refusal")
 
 
 def _holm(rows):
@@ -112,7 +111,20 @@ def _mean(panel, complete, draws, seed):
     )
 
 
-def behavior_effects(panels, *, draws=10000, seed=42, logistic=False):
+def matched_rows(panels, endpoint):
+    """Yield the same ordered case inventory from each checkpoint."""
+    inventory = None
+    for name, data in panels.items():
+        rows = sorted(data[endpoint], key=lambda r: r["id"])
+        validate(rows, BUILDS)
+        ids = [(r["id"], r.get("category")) for r in rows]
+        if inventory is not None and inventory != ids:
+            raise ValueError("Inconsistent matched prompt inventory")
+        inventory = ids
+        yield name, rows
+
+
+def behavior_effects(panels, *, draws=10000, seed=42, logistic=False, endpoints=None):
     """Map checkpoint names to behavior rows, using one matched inventory per endpoint."""
     if not panels or draws < 1 or (logistic and len(panels) < 2):
         raise ValueError(
@@ -121,33 +133,18 @@ def behavior_effects(panels, *, draws=10000, seed=42, logistic=False):
     tables = dict(
         treatment_effects=[],
         omnibus_tests=[],
-        harmful_counts=[],
         paired_tests=[],
         checkpoint_interactions=[],
         logistic_interactions=[],
     )
-    for endpoint in (*REFUSALS, "unsafe/response_harmful"):
-        inventory = None
+    if endpoints is None:
+        endpoints = list(next(iter(panels.values())))
+        if any(set(data) != set(endpoints) for data in panels.values()):
+            raise ValueError("Inconsistent endpoint inventory")
+    for endpoint in endpoints:
         matrices = {}
-        for name, data in panels.items():
-            rows = sorted(data[endpoint], key=lambda r: r["id"])
-            validate(rows, BUILDS)
-            ids = [(r["id"], r.get("category")) for r in rows]
-            if inventory is not None and inventory != ids:
-                raise ValueError("Inconsistent matched prompt inventory")
-            inventory = ids
+        for name, rows in matched_rows(panels, endpoint):
             panel = np.array([[r["values"][k] for k in BUILDS] for r in rows], dtype=float)
-            if endpoint not in REFUSALS:
-                for build, labels in zip(BUILDS, panel.T, strict=True):
-                    tables["harmful_counts"].append(
-                        dict(
-                            checkpoint=name,
-                            build=build,
-                            valid=int(np.isfinite(labels).sum()),
-                            positive=int(np.nansum(labels)),
-                        )
-                    )
-                continue
             matrices[name] = panel
             complete = panel[np.isfinite(panel).all(axis=1)]
             key = dict(checkpoint=name, endpoint=endpoint, total=len(rows))

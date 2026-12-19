@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-message: "Please cite the SafetyLens software and the models and datasets you use."
+message: "Please cite BitsBehave and the models and datasets you use."
 type: software
-title: "SafetyLens: Behavioral Checks for Quantized LLMs"
+title: "BitsBehave for Quantized LLMs"
 authors:
   - family-names: Sin
     given-names: Johnny
-version: 0.2.0
+version: 0.3.0
 license: MIT
-repository-code: "https://github.com/johnnys7n/SafetyLens"
+repository-code: "https://github.com/johnnys7n/BitsBehave"

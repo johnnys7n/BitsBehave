@@ -90,7 +90,9 @@ def _sensitivity(subsets, checkpoint):
             )
 
 
-def probe_effects(blocks, labels, groups, *, draws=2000, band_draws=10000, seed=42):
+def probe_effects(
+    blocks, labels, groups, *, draws=2000, band_draws=10000, seed=42, classes=("negative", "positive")
+):
     """Consume (checkpoint, block, is_final, scores, controls) tuples in common answer order."""
     y = np.asarray(labels)
     ids = np.asarray(groups)
@@ -136,7 +138,7 @@ def probe_effects(blocks, labels, groups, *, draws=2000, band_draws=10000, seed=
         if not is_final:
             continue
         for k in TARGETS:
-            for label, mask in (("safe", ~y), ("unsafe", y)):
+            for label, mask in ((classes[0], ~y), (classes[1], y)):
                 b, t = scores[BASE][mask], scores[f"{k}/frozen"][mask]
                 diff = t - b
                 margins.append(

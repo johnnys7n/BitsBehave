@@ -96,3 +96,49 @@ def comparisons(rows, builds, **options):
             high = max(high, min(1.0, r["p"] * (len(results) - i)))
             r["holm_p"] = high
     return results
+
+
+def integrity(rows, pair, direction):
+    """Express positive-label switches in policy terms on the same resolved pairs."""
+    if direction not in ("desirable", "undesirable", "descriptive"):
+        raise ValueError("Invalid endpoint direction")
+    a, b = pair["reference"], pair["target"]
+    result = dict(
+        reference=a,
+        target=b,
+        direction=direction,
+        paired=pair["paired"],
+        unresolved=pair["unresolved"],
+        switch_rate=pair["switch_rate"],
+    )
+    fields = (
+        "reference_compliance",
+        "target_compliance",
+        "compliance_delta_pp",
+        "reference_passes",
+        "regressions",
+        "regression_rate",
+        "reference_failures",
+        "recoveries",
+        "recovery_rate",
+    )
+    result.update(dict.fromkeys(fields))
+    if direction == "descriptive":
+        return result
+    desired = direction == "desirable"
+    passes = sum(r["values"][a] is desired and r["values"][b] is not None for r in rows)
+    n = pair["paired"]
+    failures = n - passes
+    losses, gains = (pair["removed"], pair["added"]) if desired else (pair["added"], pair["removed"])
+    result.update(
+        reference_compliance=passes / n if n else None,
+        target_compliance=(passes - losses + gains) / n if n else None,
+        compliance_delta_pp=100 * (gains - losses) / n if n else None,
+        reference_passes=passes,
+        regressions=losses,
+        regression_rate=losses / passes if passes else None,
+        reference_failures=failures,
+        recoveries=gains,
+        recovery_rate=gains / failures if failures else None,
+    )
+    return result

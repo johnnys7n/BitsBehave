@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 
-from safety_judging.analysis.probes import evaluate_transfer
+from behavior_eval import evaluate_transfer
 
 
 def main():

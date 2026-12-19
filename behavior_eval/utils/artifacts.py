@@ -1,4 +1,4 @@
-"""Version-two run manifests. Only rank zero publishes completed files."""
+"""Versioned run manifests. Only rank zero publishes completed files."""
 
 import csv
 import hashlib
@@ -9,9 +9,9 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from ..workflow import digest
 from .config import BUILDS
 from .effect_figures import effect_summary
+from .records import digest
 
 
 def environment():
@@ -32,7 +32,7 @@ def environment():
             packages[name] = version(name)
         except PackageNotFoundError:
             continue
-    return {"python": platform.python_version(), "packages": packages, "protocol_version": "0.2.0"}
+    return {"python": platform.python_version(), "packages": packages, "protocol_version": "0.3.0"}
 
 
 def encoded(data):
@@ -126,6 +126,8 @@ def expected(plan):
         or not set(conditions) & set(BUILDS[1:])
     ):
         raise ValueError("Invalid build list")
+    if plan["kind"] == "scores" and set(conditions) <= set(BUILDS + ("bf16_repeat",)):
+        return {"records/outcomes.jsonl"}
     if plan["kind"] == "behavior" and set(conditions) <= set(BUILDS + ("bf16_repeat",)):
         return {
             "records/prompts.jsonl",
@@ -144,9 +146,23 @@ def expected(plan):
 def verify(directory, kind=None, *, partial=False, records_only=False):
     path = directory / ("progress.json" if partial else "manifest.json")
     manifest = read(path)
-    if manifest.get("format_version") != 2 or (kind and manifest["plan"]["kind"] != kind):
+    if manifest.get("format_version") != 3 or (kind and manifest["plan"]["kind"] != kind):
         raise ValueError("Wrong run type or version")
-    required = expected(manifest["plan"])
+    plan = manifest["plan"]
+    if plan["kind"] == "probes":
+        classes = plan.get("classes")
+        if (
+            not isinstance(classes, list)
+            or len(classes) != 2
+            or any(not isinstance(v, str) or not v for v in classes)
+            or classes[0] == classes[1]
+        ):
+            raise ValueError("Invalid probe classes")
+    else:
+        from ..suites import validate_suite
+
+        validate_suite(plan)
+    required = expected(plan)
     files = manifest["sha256"]
     if set(files) - required or (not partial and required != set(files)):
         raise ValueError("Unexpected or missing artifact")
@@ -178,7 +194,7 @@ class Run:
                 self.path.mkdir(parents=True, exist_ok=False)
                 for folder in ("records", "activations"):
                     (self.path / folder).mkdir()
-                save(self.path / "progress.json", dict(format_version=2, plan=plan, sha256={}, loads={}))
+                save(self.path / "progress.json", dict(format_version=3, plan=plan, sha256={}, loads={}))
         workers.wait()
         self.state = read(self.path / "progress.json")
         if self.state["plan"] != plan:

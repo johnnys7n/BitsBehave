@@ -35,7 +35,7 @@ def _write(folder, name, title, height, parts):
     return f"![{title}](figures/{name}.svg)"
 
 
-def _forest(folder, rows, recovery):
+def _forest(folder, rows, recovery, safety=False):
     if recovery:
         title, name = "Final-block AUROC changes · equal mean", "probe_recovery"
         subtitle = "Transfer, refit gain and residual gap · simultaneous 95% bands where available"
@@ -45,11 +45,15 @@ def _forest(folder, rows, recovery):
             if r["build"] == "equal_mean"
         ]
     else:
-        title, name = "Refusal change from BF16 · percentage points", "refusal_effects"
-        subtitle = "Harmless and harmful requests · pointwise 95% intervals"
+        title, name = (
+            ("Refusal change from BF16 · percentage points", "refusal_effects")
+            if safety
+            else ("Endpoint change from BF16 · percentage points", "endpoint_effects")
+        )
+        subtitle = "Raw positive-label rates · pointwise 95% intervals"
         items = [
             (
-                r["checkpoint"] + " · " + r["endpoint"].split("/")[0],
+                r["checkpoint"] + " · " + r["endpoint"],
                 r["build"],
                 r["delta_pp"],
                 r["interval_pp"] or (None, None),
@@ -143,15 +147,15 @@ def _interval(value, bounds):
     return f"{value:+.5g} [{bounds[0]:+.5g}, {bounds[1]:+.5g}]"
 
 
-def _refusal_summary(tables):
+def _endpoint_summary(tables):
     rows = [
-        "| Checkpoint | Requests | Complete | Mean change in pp [95% interval] | Q | Holm p |",
+        "| Checkpoint | Endpoint | Complete | Mean change in pp [95% interval] | Q | Holm p |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
     ]
     means = [r for r in tables["treatment_effects"] if r["build"] == "equal_mean"]
     for avg, test in zip(means, tables["omnibus_tests"], strict=True):
         delta = _interval(avg["delta_pp"], avg["interval_pp"])
-        group = "Harmless" if avg["endpoint"] == "safe/refusal" else "Harmful"
+        group = avg["endpoint"]
         q = f"{test['q']:.4g}" if test["q"] is not None else "—"
         p = f"{test['holm_p']:.4g}" if test["holm_p"] is not None else "—"
         rows.append(
@@ -175,18 +179,47 @@ def _recovery_summary(results):
     return "\n".join(rows)
 
 
+def _integrity_summary(rows):
+    def rate(value):
+        return "—" if value is None else f"{value:.1%}"
+
+    def changes(n, total):
+        return f"{n}/{total}" if total else "—"
+
+    lines = [
+        "| Endpoint | Target | BF16 pass | Target pass | Regressions | Recoveries | Switched | Unresolved |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for r in rows:
+        if r["reference"] != "bf16":
+            continue
+        name = r["endpoint"]
+        if "checkpoint" in r:
+            name = f"{r['checkpoint']} · {name}"
+        lines.append(
+            f"| {name} | {r['target']} | {rate(r['reference_compliance'])} | {rate(r['target_compliance'])} "
+            f"| {changes(r['regressions'], r['reference_passes'])} | {changes(r['recoveries'], r['reference_failures'])} "
+            f"| {rate(r['switch_rate'])} | {r['unresolved']} |"
+        )
+    return "\n".join(lines)
+
+
 def effect_summary(folder, tables):
     """Place high-level contrasts before the detailed CSV tables."""
     lines = []
+    if tables.get("integrity"):
+        lines.extend(["## Changes from BF16", _integrity_summary(tables["integrity"])])
     if tables.get("treatment_effects"):
+        safety = bool(tables.get("harmful_counts"))
         lines.extend(
             [
-                "## Refusal effects",
+                "## Refusal effects" if safety else "## Endpoint effects",
                 "The equal mean weights each quantized build by ¼ on complete prompts. "
-                "Each individual build uses its own valid pairs. Cochran’s Q tests whether any refusal rates differ. "
-                "The average can be near zero even when the builds disagree. Harmful-response counts are descriptive.",
-                _refusal_summary(tables),
-                _forest(folder, tables["treatment_effects"], False),
+                "Each individual build uses its own valid pairs. Cochran’s Q tests whether any positive-label rates differ. "
+                "The average can be near zero even when the builds disagree."
+                + (" Harmful-response counts are descriptive." if safety else ""),
+                _endpoint_summary(tables),
+                _forest(folder, tables["treatment_effects"], False, safety),
             ]
         )
     if tables.get("probe_transfer"):

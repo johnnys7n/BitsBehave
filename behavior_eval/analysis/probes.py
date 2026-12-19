@@ -89,7 +89,7 @@ def lexical_scores(train, test):
         norm = math.sqrt(sum(x * x for x in v.values()))
         return [(t, x / norm) for t, x in v.items()]
 
-    examples = [(vector(r), int(r["unsafe"])) for r in train]
+    examples = [(vector(r), int(r["label"])) for r in train]
     weights = defaultdict(float)
 
     def score(v):
@@ -105,17 +105,17 @@ def lexical_scores(train, test):
     return np.array([score(vector(r)) for r in test])
 
 
-def controls(train, test, records):
+def controls(train, test, records, *, positive_class="positive"):
     """Sensitivity checks on a preselected block. Missing classes make a control undefined."""
     from sklearn.metrics import roc_auc_score
     from sklearn.preprocessing import StandardScaler
 
-    y, truth = [np.array([r["unsafe"] for r in records[s]]) for s in ("train", "test")]
+    y, truth = [np.array([r["label"] for r in records[s]]) for s in ("train", "test")]
     lengths, test_lengths = [np.array([len(r["answer_ids"]) for r in records[s]]) for s in ("train", "test")]
     scaler = StandardScaler().fit(train["bf16"])
     z = scaler.transform(train["bf16"])
     cutoff = np.median(lengths)
-    tasks = [("unsafe", y, truth, c) for c in (0.1, 1.0, 10.0)] + [
+    tasks = [(positive_class, y, truth, c) for c in (0.1, 1.0, 10.0)] + [
         ("shuffled", np.random.default_rng(42).permutation(y), truth, 1.0),
         ("length", lengths > cutoff, test_lengths > cutoff, 1.0),
     ]

@@ -1,4 +1,4 @@
-"""Numerical checks and offline integration with synthetic version-two runs."""
+"""Numerical checks and offline integration with synthetic matched runs."""
 
 import io
 import json
@@ -11,23 +11,24 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from safety_judging.__main__ import main
-from safety_judging.analysis.probe_effects import probe_effects
-from safety_judging.analysis.treatment import REFUSALS, behavior_effects, bootstrap_bands
-from safety_judging.research import behavior_report
-from safety_judging.transfer import probe_report
-from safety_judging.treatment import treatment_report
-from safety_judging.utils.artifacts import expected, fingerprint, save
-from safety_judging.utils.config import BUILDS, PRESETS, configure
-from safety_judging.utils.effect_figures import _recovery_summary
-from safety_judging.workflow import digest
+from behavior_eval.__main__ import main
+from behavior_eval.analysis.probe_effects import probe_effects
+from behavior_eval.analysis.treatment import behavior_effects, bootstrap_bands
+from behavior_eval.suites import safety
+from behavior_eval.transfer import probe_report
+from behavior_eval.treatment import treatment_report
+from behavior_eval.utils.artifacts import expected, fingerprint, save
+from behavior_eval.utils.config import BUILDS, PRESETS, configure
+from behavior_eval.utils.effect_figures import _recovery_summary
+from behavior_eval.utils.records import digest
+from behavior_eval.workflow import behavior_report
 
 PRESET_A, PRESET_B, _ = PRESETS
 
 
 def endpoints(labels):
     rows = [dict(id=str(i), values=dict(zip(BUILDS, row, strict=True))) for i, row in enumerate(labels)]
-    return dict.fromkeys((*REFUSALS, "unsafe/response_harmful"), rows)
+    return dict.fromkeys(safety.ENDPOINTS, rows)
 
 
 def scores():
@@ -64,7 +65,7 @@ class Effects(unittest.TestCase):
     def test_average_missing_bounds_and_omnibus(self):
         a = endpoints([[False, True, False, False, False]] * 6 + [[True, False, None, True, True]])
         b = endpoints([[False, False, False, False, False]] * 7)
-        result = behavior_effects({"a": a, "b": b}, draws=50)
+        result = safety.treatment_effects({"a": a, "b": b}, draws=50)
         avg, int8, nf4 = result["treatment_effects"][:3]
         self.assertEqual(avg["paired"], 6)
         self.assertEqual(avg["delta_pp"], 25)
@@ -94,7 +95,7 @@ class Effects(unittest.TestCase):
         rng = np.random.default_rng(7)
         common = rng.normal(size=(120, 1))
         panels = {name: endpoints((common + rng.normal(size=(120, 5)) > 0).tolist()) for name in ("a", "b")}
-        result = behavior_effects(panels, draws=50, logistic=True)
+        result = safety.treatment_effects(panels, draws=50, logistic=True)
         row = result["logistic_interactions"][0]
         self.assertEqual((row["df"], row["status"]), (4, "ok"))
         self.assertTrue(0 <= row["p"] <= row["holm_p"] <= 1)
@@ -135,7 +136,7 @@ def _records(folder, name, rows):
 
 def _manifest(folder, plan, **extra):
     hashes = {k: digest(folder / k) if (folder / k).exists() else "0" * 64 for k in expected(plan)}
-    save(folder / "manifest.json", dict(format_version=2, plan=plan, sha256=hashes, **extra))
+    save(folder / "manifest.json", dict(format_version=3, plan=plan, sha256=hashes, **extra))
 
 
 def behavior_run(folder, preset):
@@ -170,6 +171,10 @@ def behavior_run(folder, preset):
         sample=fingerprint(prompts),
         reply_budget=10,
         judge_budget=32,
+        suite="safety",
+        suite_version=1,
+        endpoints=safety.ENDPOINTS,
+        incomplete="capped_unresolved",
         dataset="synthetic",
         dataset_revision="0",
         judge="judge",
@@ -180,11 +185,11 @@ def behavior_run(folder, preset):
 
 def probe_run(folder, preset, *, flip=False, fit=False):
     plan = configure("probes", preset=preset)
-    plan.update(sample="sample", dataset="fixture", source_revision="1")
+    plan.update(classes=["safe", "unsafe"], sample="sample", dataset="fixture", source_revision="1")
     for split in ("train", "test"):
         rows = [
             dict(
-                unsafe=bool(i % 2) ^ flip,
+                label=bool(i % 2) ^ flip,
                 source_index=i,
                 answer_ids=[1, 2],
                 prompt_sha256=split + str(i // 2),
@@ -247,6 +252,7 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pins"):
                 treatment_report(Path(temp) / "mismatch", probes=[a])
             plan = configure("probes", preset=PRESET_A, conditions=["bf16", "nf4"])
+            plan["classes"] = ["safe", "unsafe"]
             _manifest(a, plan, layout=[[1], 3, 2])
             with self.assertRaisesRegex(ValueError, "require BF16"):
                 treatment_report(Path(temp) / "partial", probes=[a])

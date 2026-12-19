@@ -8,17 +8,17 @@ from .analysis.probe_effects import probe_effects
 from .analysis.probes import controls, fit_scores, lexical_scores
 from .utils.artifacts import atomic, fingerprint, read, report, save, verify
 from .utils.config import BUILDS
+from .utils.records import digest, read_rows
 from .utils.statistics import summarize_scores
-from .workflow import digest, read_rows
 
 
 def _records(directory):
     data = {s: read_rows(directory / f"records/{s}.jsonl") for s in ("train", "test")}
     for rows in data.values():
         if (
-            any(type(r["unsafe"]) is not bool or not r["answer_ids"] or not r["prompt_sha256"] for r in rows)
+            any(type(r["label"]) is not bool or not r["answer_ids"] or not r["prompt_sha256"] for r in rows)
             or len({r["source_index"] for r in rows}) != len(rows)
-            or len({r["unsafe"] for r in rows}) != 2
+            or len({r["label"] for r in rows}) != 2
         ):
             raise ValueError("Invalid split, labels or duplicated source row")
     if {r["prompt_sha256"] for r in data["train"]} & {r["prompt_sha256"] for r in data["test"]}:
@@ -80,11 +80,12 @@ def probe_report(output, *, with_controls=False, analyze_only=False, draws=2000)
     source = digest(directory / "manifest.json")
     data = _records(directory)
     conditions = manifest["plan"]["conditions"]
+    classes = manifest["plan"]["classes"]
     layers, _, total = manifest["layout"]
     control_layers = (
         {0, 7, 14, 21, 23, 27} if total == 28 else {0, 9, 18, 27, 30, 35} if total == 36 else {total - 1}
     )
-    y, truth = [[r["unsafe"] for r in rows] for rows in data.values()]
+    y, truth = [[r["label"] for r in rows] for rows in data.values()]
     groups = [r["prompt_sha256"] for r in data["test"]]
     lengths = np.array([len(r["answer_ids"]) for r in data["test"]])
     if not analyze_only:
@@ -140,7 +141,7 @@ def probe_report(output, *, with_controls=False, analyze_only=False, draws=2000)
         if with_controls and layer in control_layers:
             ctrl = path.with_suffix(".controls.json")
             if not analyze_only and not ctrl.exists():
-                info = controls(train, test, data)
+                info = controls(train, test, data, positive_class=classes[1])
                 save(
                     ctrl,
                     dict(
@@ -187,13 +188,14 @@ def probe_report(output, *, with_controls=False, analyze_only=False, draws=2000)
         )
     effects = {}
     if treatment_blocks:
-        effects = probe_effects(treatment_blocks, truth, groups, draws=draws)
+        effects = probe_effects(treatment_blocks, truth, groups, draws=draws, classes=classes)
         result.update(effects, band_draws=10000 if draws else 0)
     report(
         directory,
         result,
         dict(**effects, ranking=ranking, contrasts=contrasts, threshold_changes=thresholds),
         "Probe transfer",
+        f"Positive class: {classes[1]}. Negative class: {classes[0]}. "
         f"We evaluated {len(truth)} responses from {len(set(groups))} test prompts. "
         f"Final decoder block {total - 1} {'included' if total - 1 in layers else 'omitted'}. "
         "We compute left minus right differences. Bootstrap intervals condition on fitted probes."

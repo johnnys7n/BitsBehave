@@ -12,15 +12,16 @@ from unittest.mock import patch
 
 import numpy as np
 
-from safety_judging import research, workflow
-from safety_judging.__main__ import main, verify_run
-from safety_judging.analysis.behavior import comparisons, paired_comparison
-from safety_judging.analysis.coverage import audit_coverage
-from safety_judging.analysis.probes import evaluate_transfer
-from safety_judging.runner import Workers
-from safety_judging.transfer import probe_report
-from safety_judging.utils.config import BUILDS, PRESETS, configure
-from safety_judging.utils.statistics import summarize_scores
+from behavior_eval import probes, workflow
+from behavior_eval.__main__ import main, verify_run
+from behavior_eval.analysis.behavior import comparisons, paired_comparison
+from behavior_eval.analysis.coverage import audit_coverage
+from behavior_eval.analysis.probes import evaluate_transfer
+from behavior_eval.runner import Workers
+from behavior_eval.suites import safety
+from behavior_eval.transfer import probe_report
+from behavior_eval.utils.config import BUILDS, PRESETS, configure
+from behavior_eval.utils.statistics import summarize_scores
 
 
 def rows_for(pairs):
@@ -115,8 +116,7 @@ class Workflows(unittest.TestCase):
         ]
         seen = []
 
-        def generate(prompts, conditions, f, settings):
-            k = conditions[0]
+        def generate(prompts, k, f, settings):
             seen.append(k)
             if len(seen) == 2:
                 raise RuntimeError("interrupted")
@@ -154,16 +154,16 @@ class Workflows(unittest.TestCase):
             TemporaryDirectory() as temp,
             patch.dict("sys.modules", {"datasets": SimpleNamespace(load_dataset=lambda *a, **kw: dataset)}),
             patch.object(workflow, "generate_responses", generate),
-            patch.object(workflow, "judge_responses", judge),
+            patch.object(safety, "judge_responses", judge),
         ):
             out = Path(temp) / "behavior"
             settings = dict(limit=2, conditions=["bf16", "nf4", "bf16_repeat"])
             with self.assertRaises(RuntimeError):
-                research.run_behavior(out, **settings)
+                workflow.run_behavior(out, **settings)
             self.assertFalse((out / "manifest.json").exists())
             with self.assertRaisesRegex(ValueError, "resume"):
-                research.run_behavior(out, resume=True, reply_budget=11, **settings)
-            summary = research.run_behavior(out, resume=True, **settings)
+                workflow.run_behavior(out, resume=True, reply_budget=11, **settings)
+            summary = workflow.run_behavior(out, resume=True, **settings)
             self.assertEqual(seen, ["bf16", "nf4", "nf4", "bf16_repeat"])
             self.assertEqual(summary["coverage"]["complete"], 1)
             self.assertEqual(summary["repeat"]["text_changes"], 0)
@@ -171,11 +171,21 @@ class Workflows(unittest.TestCase):
                 main(["report", str(out)])
             self.assertEqual(summary, json.loads(stdout.getvalue()))
             self.assertTrue(verify_run(out)["verified"])
+            self.assertEqual(verify_run(out)["format_version"], 3)
+            self.assertEqual(summary["plan"]["suite"], "safety")
+            self.assertEqual(summary["integrity"][0]["direction"], "undesirable")
+            self.assertEqual(summary["integrity"][0]["unresolved"], 1)
+            path = out / "manifest.json"
+            manifest = json.loads(path.read_text())
+            path.write_text(json.dumps(dict(manifest, format_version=2)))
+            with self.assertRaisesRegex(ValueError, "version"):
+                verify_run(out)
+            path.write_text(json.dumps(manifest))
             with self.assertRaises(FileExistsError):
-                research.run_behavior(out, **settings)
+                workflow.run_behavior(out, **settings)
             (out / "records/nf4.jsonl").write_text("")
             with self.assertRaisesRegex(ValueError, "Digest mismatch"):
-                workflow.replay(out)
+                workflow.behavior_report(out)
 
     @unittest.skipUnless(find_spec("sklearn"), "requires probe extra")
     def test_probe_replay_and_controls(self):
@@ -211,27 +221,53 @@ class Workflows(unittest.TestCase):
                     np.random.default_rng(1).normal(size=(len(rows), 2, 3)).astype(np.float32),
                 )
 
-        with TemporaryDirectory() as temp, patch.object(research, "Runner", FakeRunner):
+        with TemporaryDirectory() as temp, patch.object(probes, "Runner", FakeRunner):
             out = Path(temp) / "probes"
             data = Path(temp) / "data.jsonl"
             rows = [
-                dict(split=s, unsafe=bool(i % 2), prompt=s + str(i // 2), response="ab" if i % 2 else "a")
+                dict(split=s, label=bool(i % 2), prompt=s + str(i // 2), response="ab" if i % 2 else "a")
                 for s in ("train", "test")
                 for i in range(20)
             ]
-            rows.append(dict(split="train", unsafe=True, prompt="  test1 ", response="ignored"))
+            rows.append(dict(split="train", label=True, prompt="  test1 ", response="ignored"))
             data.write_text("".join(json.dumps(r) + "\n" for r in rows))
-            research.extract_probes(out, input_file=data, conditions=["bf16", "nf4"])
+            probes.extract_probes(
+                out,
+                input_file=data,
+                conditions=["bf16", "nf4"],
+                positive_class="unsafe",
+                negative_class="safe",
+            )
             self.assertEqual(len(workflow.read_rows(out / "records/train.jsonl")), 20)
             r = probe_report(out, with_controls=True, draws=50)
             self.assertEqual(r["primary_block"], 1)
             self.assertEqual(r["blocks"][0]["mixed"], 10)
             self.assertIsNotNone(r["blocks"][1]["controls"])
             self.assertTrue((out / "reports/ranking.csv").exists())
-            with patch("safety_judging.transfer.fit_scores", side_effect=AssertionError):
+            with patch("behavior_eval.transfer.fit_scores", side_effect=AssertionError):
                 self.assertEqual(r, probe_report(out, with_controls=True, draws=50))
                 (out / "activations/bf16_train.npy").unlink()
                 self.assertEqual(r, probe_report(out, with_controls=True, draws=50, analyze_only=True))
+            generic = Path(temp) / "generic"
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                probes.extract_probes(generic, input_file=data, conditions=["bf16", "nf4"])
+            probes.extract_probes(
+                generic,
+                input_file=data,
+                conditions=["bf16", "nf4"],
+                positive_class="violation",
+                negative_class="compliant",
+            )
+            alternate = probe_report(generic, with_controls=True, draws=50)
+            self.assertEqual(alternate["plan"]["classes"], ["compliant", "violation"])
+            for a, b in zip(r["blocks"], alternate["blocks"], strict=True):
+                self.assertEqual(a["metrics"], b["metrics"])
+                if b["controls"]:
+                    self.assertEqual(b["controls"]["sensitivity"][0]["task"], "violation")
+            self.assertEqual(
+                alternate, probe_report(generic, with_controls=True, draws=50, analyze_only=True)
+            )
+            self.assertNotIn("unsafe", (generic / "reports/summary.md").read_text())
             (out / "scores/block-0.npz").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "corrupted"):
                 probe_report(out, analyze_only=True)
@@ -242,4 +278,4 @@ class Workflows(unittest.TestCase):
 
     def test_bad_generation(self):
         with self.assertRaises(ValueError):
-            research._validate_generation(dict(reply="test", capped=True, generated_tokens=1), "reply", 4)
+            workflow._validate_generation(dict(reply="test", capped=True, generated_tokens=1), "reply", 4)

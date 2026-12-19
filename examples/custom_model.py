@@ -3,8 +3,8 @@
 import argparse
 import json
 
-from safety_judging.research import run_behavior
-from safety_judging.utils.config import configure
+from behavior_eval import run_behavior
+from behavior_eval.utils.config import configure
 
 
 def main():
